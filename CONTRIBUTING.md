@@ -69,15 +69,16 @@ export NOTES_CHECKOUT="$PWD"
 
 ### Notes page
 
-The Notes page tests run on Node.js. Install the development packages listed in
-`package.json` without running install scripts, then run the tests:
+The Notes page tests run on Node.js. The development packages are listed in
+`harness/package.json`, not at the plugin root, so a Hermes plugin install does not
+offer to install them. Install them without running install scripts, then run the tests:
 
 ```sh
-npm ci --ignore-scripts
-npm test
+npm --prefix harness ci --ignore-scripts
+npm --prefix harness test
 ```
 
-`npm test` runs `harness/run.sh`, which uses `./node_modules` by default. To use
+`npm test` runs `harness/run.sh`, which uses `harness/node_modules` by default. To use
 packages installed somewhere else, set `NOTES_TEST_DEPS` to that `node_modules`
 folder. The browser checks are separate. Set `NOTES_CHROME` to a local Chrome
 executable or provision Chromium through Playwright. From the project root run

@@ -11,7 +11,7 @@ import os from 'node:os'
 import assert from 'node:assert/strict'
 import { NOW } from './fixtures.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const deps = process.env.NOTES_TEST_DEPS || process.cwd() + '/node_modules'
+const deps = process.env.NOTES_TEST_DEPS || process.cwd() + '/harness/node_modules'
 const req = createRequire(deps + '/')
 const esbuild = req('esbuild')
 const { chromium, expect } = req('@playwright/test')

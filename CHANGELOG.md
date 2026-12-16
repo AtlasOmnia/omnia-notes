@@ -12,6 +12,7 @@ package.
 - Search within a note, preview an AI prompt and review replies before inserting them.
 - Guard unsaved drafts and bulk actions. Hide report controls on new standalone notebooks.
 - Keep the editor undimmed while the Ask AI panel is open.
+- Todoist: a profile reads the token only from the environment or its own `.env`, never from the default profile's `~/.hermes/.env`.
 
 ### Added
 - User documentation: [README.md](README.md) (install, update, uninstall, data and

@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { build } from 'esbuild'
 import { chromium, expect } from '@playwright/test'
 import assert from 'node:assert/strict'
+const deps = process.env.NOTES_TEST_DEPS || resolve('harness/node_modules')
 const source = await readFile('harness/browser-entry.mjs','utf8')
 const setup = `
 world.data.report_refs=[]
@@ -14,9 +15,10 @@ world.data.notes.slice(0,5).forEach((n,i)=>{
 const rest=world.rest
 world.rest=async (path,...args)=>{const result=await rest(path,...args);if(path==='/health')result.inbox_bridge={status:'unavailable',code:'counterpart_missing'};return result}
 `
-const bundle=await build({stdin:{contents:source.replace('const storage =',setup+'\nconst storage ='),resolveDir:resolve('harness')},bundle:true,write:false,format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'fixture',setup(b){b.onResolve({filter:/^@hermes\/plugin-sdk$/},()=>({path:resolve('harness/browser-sdk.mjs')}));b.onLoad({filter:/browser-sdk\.mjs$/},async a=>({contents:(await readFile(a.path,'utf8')).replace("className: 'codicon'","className: 'codicon codicon-'+name")}))}}]})
-const icons=await readFile('node_modules/@vscode/codicons/dist/codicon.css','utf8')
-const font=await readFile('node_modules/@vscode/codicons/dist/codicon.ttf')
+const bundle=await build({stdin:{contents:source.replace('const storage =',setup+'\nconst storage ='),resolveDir:resolve('harness')},bundle:true,write:false,format:'iife',platform:'browser',nodePaths:[deps],define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'fixture',setup(b){b.onResolve({filter:/^@hermes\/plugin-sdk$/},()=>({path:resolve('harness/browser-sdk.mjs')}));b.onLoad({filter:/browser-sdk\.mjs$/},async a=>({contents:(await readFile(a.path,'utf8')).replace("className: 'codicon'","className: 'codicon codicon-'+name")}))}}]})
+const codicons=deps+'/@vscode/codicons/dist/codicon'
+const icons=await readFile(codicons+'.css','utf8')
+const font=await readFile(codicons+'.ttf')
 const html=(await readFile('harness/index.html','utf8')).replace('<style>',()=>'<style>'+icons.replace(/url\([^)]+\)/g,()=>`url(data:font/ttf;base64,${font.toString('base64')})`)).replace('<script type="module" src="/bundle.js"></script>',()=>'<script>'+bundle.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'</script>')
 await mkdir('evidence',{recursive:true})
 await writeFile('evidence/standalone.html',html)

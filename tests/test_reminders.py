@@ -209,5 +209,121 @@ class RemindersTest(unittest.TestCase):
                     os.environ[k] = v
 
 
+class TodoistTokenScopeTest(unittest.TestCase):
+    """The Todoist token comes from the environment, else only the active profile's .env.
+
+    Synthetic only: a temporary HOME with made-up profiles and sentinel tokens. Path.home,
+    the HERMES_HOME/TODOIST_* variables and hermes_constants are replaced for each test,
+    and urlopen is replaced with a function that fails the test, so nothing touches a real
+    profile, a real credential or the network."""
+
+    KEYS = ("TODOIST_API_KEY", "TODOIST_API_TOKEN", "HERMES_HOME")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["HERMES_NOTES_DIR"] = str(Path(self.tmp.name) / "notes")
+        self.saved_env = {k: os.environ.pop(k, None) for k in self.KEYS}
+        self.saved_constants = sys.modules.get("hermes_constants", ImportError)
+        self.override = None
+        sys.modules["hermes_constants"] = SimpleNamespace(get_hermes_home_override=lambda: self.override)
+        _, self.mod = load()
+        self.home = Path(self.tmp.name) / "home"
+        self.default = self.home / ".hermes"
+        self.real_home, self.real_urlopen = self.mod.Path.home, self.mod.urllib.request.urlopen
+        self.mod.Path.home = staticmethod(lambda: self.home)
+
+        def no_network(req, timeout=None):
+            raise AssertionError("network attempted in a token-scope test")
+
+        self.mod.urllib.request.urlopen = no_network
+        self.write_env(self.default, "TODOIST_API_KEY=DEFAULT-PROFILE-SENTINEL")
+
+    def tearDown(self):
+        self.mod.Path.home, self.mod.urllib.request.urlopen = self.real_home, self.real_urlopen
+        if self.saved_constants is ImportError:
+            sys.modules.pop("hermes_constants", None)
+        else:
+            sys.modules["hermes_constants"] = self.saved_constants
+        for k in self.KEYS:
+            os.environ.pop(k, None)
+            if self.saved_env[k] is not None:
+                os.environ[k] = self.saved_env[k]
+        os.environ.pop("HERMES_NOTES_DIR", None)
+        self.tmp.cleanup()
+
+    def write_env(self, home, *lines):
+        home.mkdir(parents=True, exist_ok=True)
+        (home / ".env").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def profile(self, name):
+        return self.default / "profiles" / name
+
+    def test_environment_variable_still_wins(self):
+        work = self.profile("work")
+        self.write_env(work, "TODOIST_API_KEY=WORK-PROFILE-SENTINEL")
+        os.environ["HERMES_HOME"] = str(work)
+        os.environ["TODOIST_API_TOKEN"] = "ENV-TOKEN-SENTINEL"
+        self.assertEqual(self.mod._todoist_token(), "ENV-TOKEN-SENTINEL")
+        os.environ["TODOIST_API_KEY"] = "ENV-KEY-SENTINEL"
+        self.assertEqual(self.mod._todoist_token(), "ENV-KEY-SENTINEL")
+
+    def test_explicit_hermes_home_never_reads_default_profile_env(self):
+        empty = self.profile("empty")
+        self.write_env(empty, "OTHER_SETTING=1")
+        os.environ["HERMES_HOME"] = str(empty)
+        self.assertEqual(self.mod._env_files(), [empty / ".env"])
+        self.assertIsNone(self.mod._todoist_token())
+        with self.assertRaises(self.mod.SendError) as e:
+            self.mod.todoist_http("GET", "/projects")
+        self.assertIn("isn't set up", str(e.exception))
+        self.assertNotIn("SENTINEL", str(e.exception))
+        self.assertNotIn("~/.hermes", str(e.exception))
+
+    def test_explicit_hermes_home_without_env_file_fails_closed(self):
+        os.environ["HERMES_HOME"] = str(self.profile("missing"))
+        self.assertIsNone(self.mod._todoist_token())
+
+    def test_explicit_hermes_home_uses_its_own_env(self):
+        work = self.profile("work")
+        self.write_env(work, "export TODOIST_API_TOKEN='WORK-PROFILE-SENTINEL'")
+        os.environ["HERMES_HOME"] = str(work)
+        self.assertEqual(self.mod._todoist_token(), "WORK-PROFILE-SENTINEL")
+
+    def test_hermes_home_expands_user_like_the_host(self):
+        work = self.profile("work")
+        self.write_env(work, "TODOIST_API_KEY=WORK-PROFILE-SENTINEL")
+        real_expand = self.mod.os.path.expanduser
+        self.mod.os.path.expanduser = lambda p: str(self.home) + p[1:] if p.startswith("~/") else real_expand(p)
+        try:
+            os.environ["HERMES_HOME"] = "~/.hermes/profiles/work"
+            self.assertEqual(self.mod._env_files(), [work / ".env"])
+            self.assertEqual(self.mod._todoist_token(), "WORK-PROFILE-SENTINEL")
+        finally:
+            self.mod.os.path.expanduser = real_expand
+
+    def test_default_profile_env_when_hermes_home_unset_or_blank(self):
+        self.assertEqual(self.mod._env_files(), [self.default / ".env"])
+        self.assertEqual(self.mod._todoist_token(), "DEFAULT-PROFILE-SENTINEL")
+        os.environ["HERMES_HOME"] = "   "
+        self.assertEqual(self.mod._todoist_token(), "DEFAULT-PROFILE-SENTINEL")
+
+    def test_default_when_host_constants_unavailable(self):
+        sys.modules["hermes_constants"] = None  # import raises ImportError
+        self.assertEqual(self.mod._todoist_token(), "DEFAULT-PROFILE-SENTINEL")
+        sys.modules["hermes_constants"] = SimpleNamespace()  # older host without the override getter
+        self.assertEqual(self.mod._todoist_token(), "DEFAULT-PROFILE-SENTINEL")
+
+    def test_bound_profile_override_wins_over_process_hermes_home(self):
+        bound, process = self.profile("bound"), self.profile("process")
+        self.write_env(process, "TODOIST_API_KEY=PROCESS-PROFILE-SENTINEL")
+        os.environ["HERMES_HOME"] = str(process)
+        self.override = str(bound)
+        self.write_env(bound, "OTHER_SETTING=1")
+        self.assertEqual(self.mod._env_files(), [bound / ".env"])
+        self.assertIsNone(self.mod._todoist_token())
+        self.write_env(bound, "TODOIST_API_KEY=BOUND-PROFILE-SENTINEL")
+        self.assertEqual(self.mod._todoist_token(), "BOUND-PROFILE-SENTINEL")
+
+
 if __name__ == "__main__":
     unittest.main()

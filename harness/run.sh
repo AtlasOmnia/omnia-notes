@@ -1,13 +1,13 @@
 #!/bin/sh
 # Runs the Desktop node:test suites against direct dev dependencies.
-# Deps: NOTES_TEST_DEPS, else <repo>/node_modules from `npm ci --ignore-scripts`.
+# Deps: NOTES_TEST_DEPS, else <repo>/harness/node_modules from `npm ci --ignore-scripts` in harness/.
 # HOME and TMPDIR point at a private temp dir removed on exit; nothing is written to the tree.
 # Any skipped or todo test fails the run so missing dependencies cannot pass silently.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-DEPS=${NOTES_TEST_DEPS:-$ROOT/node_modules}
+DEPS=${NOTES_TEST_DEPS:-$ROOT/harness/node_modules}
 if [ ! -d "$DEPS" ]; then
-  echo "harness/run.sh: no test dependencies at $DEPS; run 'npm ci --ignore-scripts' or set NOTES_TEST_DEPS" >&2
+  echo "harness/run.sh: no test dependencies at $DEPS; run 'npm ci --ignore-scripts' in harness/ or set NOTES_TEST_DEPS" >&2
   exit 2
 fi
 DEPS=$(CDPATH= cd -- "$DEPS" && pwd)

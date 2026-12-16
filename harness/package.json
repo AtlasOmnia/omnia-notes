@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "sh harness/run.sh desktop/plugin.test.mjs harness/*.test.mjs"
+    "test": "cd .. && sh harness/run.sh desktop/plugin.test.mjs harness/*.test.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.0",

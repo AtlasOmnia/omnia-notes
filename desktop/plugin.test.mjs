@@ -499,11 +499,11 @@ test('inline PDF helpers', { skip: !canVm && 'needs --experimental-vm-modules' }
   assert.equal(ns.pdfErrorText(new Error('boom')), 'Preview unavailable.')
 })
 
-// Real DOM (jsdom from NOTES_TEST_DEPS or ./node_modules when present): the viewer is display-only.
+// Real DOM (jsdom from NOTES_TEST_DEPS or ./harness/node_modules when present): the viewer is display-only.
 let JSDOM = null
 try {
   const { createRequire } = await import('node:module')
-  JSDOM = createRequire(`${process.env.NOTES_TEST_DEPS || process.cwd() + '/node_modules'}/`)('jsdom').JSDOM
+  JSDOM = createRequire(`${process.env.NOTES_TEST_DEPS || process.cwd() + '/harness/node_modules'}/`)('jsdom').JSDOM
 } catch { JSDOM = null }
 
 test('PDF viewer is added under PDF chips, reused, removed with its chip, and never saved', { skip: (!canVm && 'needs --experimental-vm-modules') || (!JSDOM && 'jsdom not installed') }, async () => {
@@ -557,13 +557,13 @@ test('PDF viewer is added under PDF chips, reused, removed with its chip, and ne
 
 // ------------------------------------------------------------------------------------------
 // Kept Inbox reports in Notes (contract v2 §4/§7): rendered with real React + react-query in
-// jsdom (deps from NOTES_TEST_DEPS or ./node_modules, like the PDF test). The fake REST backend returns the
+// jsdom (deps from NOTES_TEST_DEPS or ./harness/node_modules, like the PDF test). The fake REST backend returns the
 // shapes captured from the candidate routes (implementation/fixtures/notes.*.json) and
 // rejects like Electron's IPC bridge.
 const RDeps = {}
 try {
   const { createRequire } = await import('node:module')
-  const req = createRequire(`${process.env.NOTES_TEST_DEPS || process.cwd() + '/node_modules'}/`)
+  const req = createRequire(`${process.env.NOTES_TEST_DEPS || process.cwd() + '/harness/node_modules'}/`)
   for (const name of ['jsdom', 'react', 'react-dom/client', 'react/jsx-runtime', '@tanstack/react-query']) RDeps[name] = req.resolve(name)
   RDeps.req = req
 } catch { /* deps missing: tests below skip */ }

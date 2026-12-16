@@ -6,6 +6,6 @@ Optional connections: Omnia Inbox is a separate plugin. Poppler provides pdfinfo
 
 ## Development only
 
-Node 24 was used to run the local tests. See package.json and package-lock.json for pinned dependencies, integrity records and license metadata. React, React DOM, TanStack Query, jsdom, Playwright, esbuild and Codicons are development dependencies. No node_modules, browser binary or dependency cache is included. The browser fixture is a representative SDK boundary, not a live Hermes session.
+Node 24 was used to run the local tests. See harness/package.json and harness/package-lock.json for pinned dependencies, integrity records and license metadata. React, React DOM, TanStack Query, jsdom, Playwright, esbuild and Codicons are development dependencies. No node_modules, browser binary or dependency cache is included. The browser fixture is a representative SDK boundary, not a live Hermes session.
 
 The example screenshots show [VS Code Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Icons rendered in context, with theme colors and sizes; no modified icon font is distributed. Brand names refer to their respective owners. Third-party licenses do not license the first-party plugin.

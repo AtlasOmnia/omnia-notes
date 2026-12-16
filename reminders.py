@@ -3,8 +3,9 @@
 * The destination is always explicit (no default); the tool description tells
   the model to ask the user each time unless they named one in the request.
 * Todoist: REST API v1 (``POST /tasks``) with the same token the todoist-lookup
-  plugin uses (TODOIST_API_KEY / TODOIST_API_TOKEN from the environment, the
-  active profile's .env, or ~/.hermes/.env). The token is never returned,
+  plugin uses (TODOIST_API_KEY / TODOIST_API_TOKEN from the environment, else
+  the active profile's .env only: the bound profile or HERMES_HOME when set,
+  ~/.hermes/.env only when neither is set). The token is never returned,
   logged, or included in errors. Todoist Desk picks the tasks up on its next sync.
 * Apple Reminders: ``remindctl add <title> [--list L] [--due D] --no-input``
   (list-form argv, never a shell), the CLI the mac-reminders plugin reads with.
@@ -142,13 +143,30 @@ class SendError(Exception):
     """A sanitized, user-presentable failure (never contains credentials)."""
 
 
+def _profile_override() -> str | None:
+    """The host's context-local profile home (set when a request is bound to a profile), if any."""
+    try:
+        import hermes_constants
+    except ImportError:
+        return None
+    getter = getattr(hermes_constants, "get_hermes_home_override", None)
+    return (getter() or None) if getter is not None else None
+
+
 def _env_files() -> list[Path]:
-    files = []
+    """The single .env file of the active profile; never another profile's.
+
+    A bound profile (host override) or an explicit HERMES_HOME selects that
+    profile's ``.env`` only, with no fallback to ``~/.hermes/.env`` (the default
+    profile). Only when neither is set is ``~/.hermes/.env`` used.
+    """
+    override = _profile_override()
+    if override:
+        return [Path(override) / ".env"]
     home = os.environ.get("HERMES_HOME", "").strip()
     if home:
-        files.append(Path(home) / ".env")
-    files.append(Path.home() / ".hermes" / ".env")
-    return files
+        return [Path(os.path.expanduser(os.path.expandvars(home))) / ".env"]
+    return [Path.home() / ".hermes" / ".env"]
 
 
 def _todoist_token() -> str | None:
@@ -176,7 +194,7 @@ def _todoist_token() -> str | None:
 def todoist_http(method: str, path: str, body: dict | None = None, query: str = "") -> Any:
     token = _todoist_token()
     if not token:
-        raise SendError("Todoist isn't set up (no TODOIST_API_KEY in ~/.hermes/.env)")
+        raise SendError("Todoist isn't set up (no TODOIST_API_KEY in the environment or this profile's .env)")
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(
         API_BASE + path + (("?" + query) if query else ""), data=data, method=method,

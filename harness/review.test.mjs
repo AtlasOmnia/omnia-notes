@@ -9,7 +9,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
-const req = createRequire(`${process.env.NOTES_TEST_DEPS || process.cwd() + '/node_modules'}/`)
+const req = createRequire(`${process.env.NOTES_TEST_DEPS || process.cwd() + '/harness/node_modules'}/`)
 const dep = (n) => JSON.stringify(pathToFileURL(req.resolve(n)).href)
 const { JSDOM } = req('jsdom')
 const dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', { url: 'http://synthetic.local/', pretendToBeVisual: true })

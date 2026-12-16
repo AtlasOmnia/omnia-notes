@@ -54,6 +54,10 @@ This is an unpublished beta candidate. No publicly supported versions yet.
   every unlocked note through the assistant tools. Don't rely on Hermes profiles
   to keep notes apart.
 - Saving a chat reads only the active profile's conversation history.
+- Sending a checklist to Todoist reads the token only from the environment or the
+  active profile's `.env`. When a profile is active (`HERMES_HOME` is set), the
+  default profile's `~/.hermes/.env` is never read as a fallback. See
+  [When note content leaves the host](#when-note-content-leaves-the-host).
 - Omnia Inbox reports kept in the notebook are an exception: each request is
   checked against the Inbox store the report belongs to, and other profiles see
   only a "needs Inbox access" row. The rules are in
@@ -95,8 +99,14 @@ path and query. Avoid pasting sensitive URLs, including password reset links. Th
 preview service checks for public addresses, pins the connection to the checked
 address and does not follow redirects. It uses text details such as the page title.
 
-The Todoist token is read from the environment or your Hermes `.env` file. It is
-never returned to the assistant, logged, or included in error messages.
+The Todoist token is read from `TODOIST_API_KEY` or `TODOIST_API_TOKEN` in the
+environment first. Otherwise it is read only from the active profile's `.env`
+file: `<HERMES_HOME>/.env` when `HERMES_HOME` is set (or Hermes has bound the
+request to a profile), and `~/.hermes/.env` only when no profile is set. A profile
+without its own token cannot use another profile's token; set the token in that
+profile's `.env` instead. Any process that receives `TODOIST_API_KEY` or
+`TODOIST_API_TOKEN` in its environment uses that token, whatever its profile. The
+token is never returned to the assistant, logged, or included in error messages.
 
 ## Attachments and PDFs
 

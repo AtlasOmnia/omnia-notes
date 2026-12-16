@@ -288,7 +288,7 @@ Omnia Notes works without any of these.
 |---|---|---|
 | PDF viewer | Read PDF attachments inside the note. | Poppler on the Mac host (`brew install poppler`). Without it, PDFs still attach and can be saved. |
 | Apple Reminders | Send checklist items to Reminders. | macOS host with the `remindctl` command installed. |
-| Todoist | Send checklist items to Todoist. | A Todoist API token in `TODOIST_API_KEY` or `TODOIST_API_TOKEN`, set in the environment or in your Hermes `.env` file. The token is never shown or logged. |
+| Todoist | Send checklist items to Todoist. | A Todoist API token in `TODOIST_API_KEY` or `TODOIST_API_TOKEN`, set in the environment or in the active profile's `.env` file (`~/.hermes/.env` when no profile is set; another profile's `.env` is never used). The token is never shown or logged. |
 | Omnia Inbox | Keep Inbox reports in your notebook, add your own notes to them, and ask about them. | The separate Omnia Inbox plugin, installed and enabled in the same profile. See [the Inbox contract](docs/NOTES-INBOX-CONTRACT.md). |
 
 Without Omnia Inbox, Omnia Notes is a normal notebook. Inbox is loaded only from
