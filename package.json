@@ -1,0 +1,17 @@
+{
+  "name": "hermes-notes-development",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "sh harness/run.sh desktop/plugin.test.mjs harness/*.test.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.0",
+    "@tanstack/react-query": "5.104.1",
+    "@vscode/codicons": "0.0.45",
+    "esbuild": "0.28.2",
+    "jsdom": "29.1.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
+}

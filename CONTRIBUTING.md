@@ -1,0 +1,111 @@
+# Contributing to Omnia Notes
+
+Thank you for helping. This page covers how the project is laid out, how to run
+the tests, and what a change needs before it can be merged.
+
+## Ground rules
+
+- **Never use real notes.** Tests, examples, screenshots and bug reports use
+  made-up content only. Don't commit notebook folders, logs, chat exports, tokens
+  or paths from your own computer.
+- **Keep existing notebooks working.** The plugin name `hermes-notes`, the tool
+  names, the API routes and the notebook folder layout are what existing users'
+  data and other clients rely on. Changing them needs a migration and a changelog
+  entry.
+- **Keep the safety rules.** The assistant must not delete notes permanently,
+  read or change locked notes, or delete without a preview and a later "yes".
+  Locked-note text is encrypted only in Hermes Desktop; the backend must never
+  receive the password or the plain text of a locked note.
+- **Omnia Inbox is optional.** Omnia Notes must work, and show no Inbox controls
+  or warnings that don't apply, when Omnia Inbox is not installed. Changes to the
+  Notes–Inbox routes follow [the Inbox contract](docs/NOTES-INBOX-CONTRACT.md).
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `plugin.yaml`, `__init__.py` | Plugin manifest and entry point that registers the assistant tools and hook. |
+| `notes_core.py` | Storage, folders and note edits, shared by the backend and the tools. |
+| `notes_markdown.py` | Conversion between note HTML and Markdown. |
+| `tools.py`, `capture.py`, `chat_capture.py`, `reminders.py`, `confirm_delete.py` | Assistant tools. |
+| `notes_refs.py`, `inbox_link.py` | Optional Omnia Inbox integration. |
+| `pdf_pages.py` | PDF page rendering with Poppler. |
+| `dashboard/` | Backend web routes (`plugin_api.py`) and their manifest. |
+| `desktop/plugin.js` | The Notes page in Hermes Desktop. |
+| `tests/`, `dashboard/test_*.py` | Python unit tests. |
+| `tests_integration/` | Python tests for the Inbox integration, using synthetic stores. |
+| `harness/`, `desktop/plugin.test.mjs` | Tests for the Notes page. |
+| `docs/` | Technical reference. |
+
+## Running the tests
+
+Run every command from the repository root. Point tests at temporary folders;
+the tests create their own synthetic notebooks.
+
+### Python
+
+The backend tests need Python 3 with `pytest`, `fastapi` and `httpx`, as in a
+Hermes environment.
+
+```sh
+PYTHONPATH="$PWD" python3 -m pytest -q -p no:cacheprovider tests dashboard
+```
+
+`PYTHONPATH` must point at the repository root, or the `dashboard/` tests fail to
+collect.
+
+The Omnia Inbox integration tests also need a copy of the separate Omnia Inbox
+source. Set `OMNIA_INBOX_SOURCE` to that folder; without it these tests stop with
+an error asking for it.
+
+```sh
+# Use the Hermes checkout first: its tools package must not be shadowed by tools.py.
+# Set HERMES_AGENT_SOURCE and INBOX_CHECKOUT to the respective absolute source paths.
+export NOTES_CHECKOUT="$PWD"
+(cd .. && OMNIA_INBOX_SOURCE="${INBOX_CHECKOUT:?set the Inbox checkout path}" \
+  PYTHONPATH="${HERMES_AGENT_SOURCE:?set the Hermes checkout path}:$NOTES_CHECKOUT" \
+  python3 -m pytest --import-mode=importlib -q -p no:cacheprovider "$NOTES_CHECKOUT/tests_integration")
+```
+
+### Notes page
+
+The Notes page tests run on Node.js. Install the development packages listed in
+`package.json` without running install scripts, then run the tests:
+
+```sh
+npm ci --ignore-scripts
+npm test
+```
+
+`npm test` runs `harness/run.sh`, which uses `./node_modules` by default. To use
+packages installed somewhere else, set `NOTES_TEST_DEPS` to that `node_modules`
+folder. The browser checks are separate. Set `NOTES_CHROME` to a local Chrome
+executable or provision Chromium through Playwright. From the project root run
+`node harness/standalone-browser.mjs` for fictional-data screenshots and
+`node harness/browser.mjs --check` for interaction tests. See also the
+[disposable installation checks](tests_release/README.md).
+
+## License
+
+First-party contributions are covered by the [Apache License 2.0](LICENSE). Only submit work you have the right to contribute. Identify third-party sources and preserve their notices.
+
+## Making a change
+
+1. Keep the change focused on one problem.
+2. Add or update a test that fails before your change and passes after it.
+3. Run the Python and Notes page tests.
+4. Run `git diff --check` to catch whitespace errors.
+5. Add a line to [CHANGELOG.md](CHANGELOG.md) under **Unreleased** in plain words:
+   what changes for the person using the notebook.
+6. Update [README.md](README.md) or [SECURITY.md](SECURITY.md) if you change what
+   users can do, what is stored, or what is sent anywhere.
+
+## Writing style
+
+Docs, messages in the app and tool descriptions use short, plain sentences. Say
+what happened and what the person can do next. Don't promise anything the code
+doesn't do, and say clearly when something is not tested.
+
+## Security problems
+
+Don't open a public issue for a security problem. See [SECURITY.md](SECURITY.md).
