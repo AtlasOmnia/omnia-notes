@@ -54,6 +54,11 @@ class RemindersTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         os.environ["HERMES_NOTES_DIR"] = self.tmp.name
+        # Standalone semantics even under a Hermes venv: never import the installed host's
+        # constants or secret resolver (they would resolve the real account's Hermes home).
+        self.saved_modules = {m: sys.modules.get(m, ImportError) for m in ("hermes_constants", "agent.secret_scope")}
+        sys.modules["hermes_constants"] = None
+        sys.modules["agent.secret_scope"] = None
         self.core, self.mod = load()
         FakeService.calls = []
         FakeService.fail_on = set()
@@ -61,6 +66,11 @@ class RemindersTest(unittest.TestCase):
         self.note = self.core.create_note(None, NOTE)
 
     def tearDown(self):
+        for m, saved in self.saved_modules.items():
+            if saved is ImportError:
+                sys.modules.pop(m, None)
+            else:
+                sys.modules[m] = saved
         os.environ.pop("HERMES_NOTES_DIR", None)
         self.tmp.cleanup()
 
@@ -210,22 +220,26 @@ class RemindersTest(unittest.TestCase):
 
 
 class TodoistTokenScopeTest(unittest.TestCase):
-    """The Todoist token comes from the environment, else only the active profile's .env.
+    """The Todoist token comes only from the active profile; bound profiles never read the launch env.
 
     Synthetic only: a temporary HOME with made-up profiles and sentinel tokens. Path.home,
-    the HERMES_HOME/TODOIST_* variables and hermes_constants are replaced for each test,
-    and urlopen is replaced with a function that fails the test, so nothing touches a real
-    profile, a real credential or the network."""
+    the HERMES_HOME/TODOIST_* variables, hermes_constants and agent.secret_scope are replaced
+    for each test (the host's resolver by a synthetic stand-in), and urlopen is replaced with a
+    function that fails the test, so nothing touches a real profile, credential or the network."""
 
-    KEYS = ("TODOIST_API_KEY", "TODOIST_API_TOKEN", "HERMES_HOME")
+    KEYS = ("TODOIST_API_KEY", "TODOIST_API_TOKEN", "HERMES_HOME", "HERMES_DATA_DIR_SUFFIX")
+    HOST_MODULES = ("hermes_constants", "agent", "agent.secret_scope")
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         os.environ["HERMES_NOTES_DIR"] = str(Path(self.tmp.name) / "notes")
         self.saved_env = {k: os.environ.pop(k, None) for k in self.KEYS}
-        self.saved_constants = sys.modules.get("hermes_constants", ImportError)
+        self.saved_modules = {m: sys.modules.get(m, ImportError) for m in self.HOST_MODULES}
+        self.saved_path = list(sys.path)
         self.override = None
-        sys.modules["hermes_constants"] = SimpleNamespace(get_hermes_home_override=lambda: self.override)
+        self.constants = SimpleNamespace(get_hermes_home_override=lambda: self.override)
+        sys.modules["hermes_constants"] = self.constants
+        sys.modules["agent.secret_scope"] = None  # no host resolver unless a test installs one
         _, self.mod = load()
         self.home = Path(self.tmp.name) / "home"
         self.default = self.home / ".hermes"
@@ -240,10 +254,12 @@ class TodoistTokenScopeTest(unittest.TestCase):
 
     def tearDown(self):
         self.mod.Path.home, self.mod.urllib.request.urlopen = self.real_home, self.real_urlopen
-        if self.saved_constants is ImportError:
-            sys.modules.pop("hermes_constants", None)
-        else:
-            sys.modules["hermes_constants"] = self.saved_constants
+        sys.path[:] = self.saved_path
+        for m, saved in self.saved_modules.items():
+            if saved is ImportError:
+                sys.modules.pop(m, None)
+            else:
+                sys.modules[m] = saved
         for k in self.KEYS:
             os.environ.pop(k, None)
             if self.saved_env[k] is not None:
@@ -258,7 +274,34 @@ class TodoistTokenScopeTest(unittest.TestCase):
     def profile(self, name):
         return self.default / "profiles" / name
 
-    def test_environment_variable_still_wins(self):
+    def host_scope(self, *, multiplex=False, mapping=None, override_secret=None, get_secret=None):
+        """A synthetic agent.secret_scope following the host's documented get_secret rules."""
+        def host_get_secret(name, default=None):
+            if mapping is not None:
+                if name in mapping:
+                    return mapping[name]
+                return default if multiplex else os.environ.get(name, default)
+            if multiplex:
+                raise RuntimeError("synthetic UnscopedSecretError TODOIST-ERROR-SENTINEL")
+            return os.environ.get(name, default)  # the host's single-profile fallthrough
+        scope = SimpleNamespace(is_multiplex_active=lambda: multiplex,
+                                current_secret_scope=lambda: mapping,
+                                get_secret=get_secret or host_get_secret)
+        if override_secret is not None:
+            scope.override_home_secret = override_secret
+        sys.modules["agent.secret_scope"] = scope
+        return scope
+
+    def assert_fails_closed(self):
+        with self.assertRaises(self.mod.SendError) as e:
+            self.mod._todoist_token()
+        self.assertEqual(str(e.exception), self.mod._SCOPE_FAILED)
+        with self.assertRaises(self.mod.SendError) as e:
+            self.mod.todoist_http("GET", "/projects")  # urlopen would fail the test
+        for leaked in ("SENTINEL", self.tmp.name, ".hermes", ".env"):
+            self.assertNotIn(leaked, str(e.exception))
+
+    def test_single_profile_environment_wins(self):
         work = self.profile("work")
         self.write_env(work, "TODOIST_API_KEY=WORK-PROFILE-SENTINEL")
         os.environ["HERMES_HOME"] = str(work)
@@ -323,6 +366,114 @@ class TodoistTokenScopeTest(unittest.TestCase):
         self.assertIsNone(self.mod._todoist_token())
         self.write_env(bound, "TODOIST_API_KEY=BOUND-PROFILE-SENTINEL")
         self.assertEqual(self.mod._todoist_token(), "BOUND-PROFILE-SENTINEL")
+
+    # --- R1: a bound profile never uses the launch profile's environment -----------------
+
+    def test_bound_profile_never_reads_launch_env_without_host_resolver(self):
+        bound = self.profile("bound")
+        self.write_env(bound, "OTHER_SETTING=1")
+        os.environ["TODOIST_API_KEY"] = "LAUNCH-PROFILE-SENTINEL"  # profile A's .env, loaded at launch
+        self.override = str(bound)
+        self.assertIsNone(self.mod._todoist_token())
+        with self.assertRaises(self.mod.SendError) as e:
+            self.mod.todoist_http("GET", "/projects")
+        self.assertIn("isn't set up", str(e.exception))
+        self.write_env(bound, "TODOIST_API_KEY=BOUND-PROFILE-SENTINEL")
+        self.assertEqual(self.mod._todoist_token(), "BOUND-PROFILE-SENTINEL")
+
+    def test_bound_profile_never_reads_launch_env_even_when_host_get_secret_would(self):
+        bound = self.profile("bound")
+        os.environ["TODOIST_API_TOKEN"] = "LAUNCH-PROFILE-SENTINEL"
+        self.override = str(bound)
+        scope = self.host_scope(mapping={})  # not routed: host get_secret falls through to env
+        self.assertEqual(scope.get_secret("TODOIST_API_TOKEN"), "LAUNCH-PROFILE-SENTINEL")
+        self.assertIsNone(self.mod._todoist_token())  # older host: no override_home_secret
+        self.write_env(bound, "TODOIST_API_TOKEN=BOUND-PROFILE-SENTINEL")
+        self.assertEqual(self.mod._todoist_token(), "BOUND-PROFILE-SENTINEL")
+        scope.override_home_secret = lambda name: None  # host: the bound profile lacks it
+        self.assertIsNone(self.mod._todoist_token())
+
+    def test_bound_profile_uses_host_scoped_secret(self):
+        self.override = str(self.profile("bound"))
+        os.environ["TODOIST_API_KEY"] = "LAUNCH-PROFILE-SENTINEL"
+        asked = []
+        self.host_scope(mapping={}, override_secret=lambda name: asked.append(name) or (
+            "HOST-SCOPED-SENTINEL" if name == "TODOIST_API_TOKEN" else None))
+        self.assertEqual(self.mod._todoist_token(), "HOST-SCOPED-SENTINEL")
+        self.assertEqual(asked, ["TODOIST_API_KEY", "TODOIST_API_TOKEN"])
+
+    def test_bound_profile_host_error_fails_closed(self):
+        self.override = str(self.profile("bound"))
+        self.write_env(self.profile("bound"), "TODOIST_API_KEY=BOUND-PROFILE-SENTINEL")
+        os.environ["TODOIST_API_KEY"] = "LAUNCH-PROFILE-SENTINEL"
+
+        def broken(name):
+            raise OSError("synthetic secret source failure " + self.tmp.name)
+        self.host_scope(override_secret=broken)
+        self.assert_fails_closed()
+
+    def test_override_getter_error_fails_closed(self):
+        os.environ["TODOIST_API_KEY"] = "LAUNCH-PROFILE-SENTINEL"
+
+        def broken():
+            raise RuntimeError("synthetic scope failure")
+        self.constants.get_hermes_home_override = broken
+        self.assert_fails_closed()
+
+    # --- R1: multiplexing and secret scopes go through the host's resolver ----------------
+
+    def test_unscoped_multiplex_fails_closed(self):
+        os.environ["TODOIST_API_KEY"] = "LAUNCH-PROFILE-SENTINEL"  # default .env also has one
+        self.host_scope(multiplex=True)
+        self.assert_fails_closed()
+
+    def test_scoped_multiplex_uses_scope_only(self):
+        os.environ["TODOIST_API_KEY"] = "LAUNCH-PROFILE-SENTINEL"
+        self.host_scope(multiplex=True, mapping={"TODOIST_API_TOKEN": "SCOPED-PROFILE-SENTINEL"})
+        self.assertEqual(self.mod._todoist_token(), "SCOPED-PROFILE-SENTINEL")
+        self.host_scope(multiplex=True, mapping={})  # miss: no env, no default-profile .env
+        self.assertIsNone(self.mod._todoist_token())
+
+    def test_bound_secret_scope_miss_has_no_file_fallback(self):
+        self.host_scope(mapping={}, get_secret=lambda name, default=None: default)  # routed scope
+        self.assertIsNone(self.mod._todoist_token())  # default .env holds DEFAULT-PROFILE-SENTINEL
+
+    def test_single_profile_host_get_secret_then_active_env_file(self):
+        self.host_scope()
+        self.assertEqual(self.mod._todoist_token(), "DEFAULT-PROFILE-SENTINEL")
+        os.environ["TODOIST_API_KEY"] = "ENV-KEY-SENTINEL"
+        self.assertEqual(self.mod._todoist_token(), "ENV-KEY-SENTINEL")
+
+    def test_broken_host_resolver_import_fails_closed(self):
+        src = Path(self.tmp.name) / "hostsrc" / "agent"
+        src.mkdir(parents=True)
+        (src / "__init__.py").write_text("", encoding="utf-8")
+        sys.path.insert(0, str(src.parent))
+        for body in ("import synthetic_missing_host_dependency\n", "raise RuntimeError('synthetic')\n"):
+            (src / "secret_scope.py").write_text(body, encoding="utf-8")
+            for m in ("agent", "agent.secret_scope"):
+                sys.modules.pop(m, None)
+            self.assert_fails_closed()
+
+    # --- N1: the default home follows the host ---------------------------------------------
+
+    def test_default_home_uses_host_get_hermes_home(self):
+        suffixed = self.home / ".hermes-beta"
+        self.write_env(suffixed, "TODOIST_API_KEY=SUFFIXED-HOME-SENTINEL")
+        self.constants.get_hermes_home = lambda: suffixed
+        self.assertEqual(self.mod._env_files(), [suffixed / ".env"])
+        self.assertEqual(self.mod._todoist_token(), "SUFFIXED-HOME-SENTINEL")
+
+        def broken():
+            raise RuntimeError("synthetic home failure")
+        self.constants.get_hermes_home = broken
+        self.assert_fails_closed()
+
+    def test_default_home_honours_data_dir_suffix_without_host(self):
+        sys.modules["hermes_constants"] = None
+        os.environ["HERMES_DATA_DIR_SUFFIX"] = "-beta"
+        self.write_env(self.home / ".hermes-beta", "TODOIST_API_KEY=SUFFIXED-HOME-SENTINEL")
+        self.assertEqual(self.mod._todoist_token(), "SUFFIXED-HOME-SENTINEL")
 
 
 if __name__ == "__main__":

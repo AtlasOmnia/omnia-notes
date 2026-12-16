@@ -1,10 +1,12 @@
 // Render the actual plugin with the SDK boundary and fictional data only.
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { build } from 'esbuild'
-import { chromium, expect } from '@playwright/test'
+import { createRequire } from 'node:module'
 import assert from 'node:assert/strict'
-const deps = process.env.NOTES_TEST_DEPS || resolve('harness/node_modules')
+const deps = resolve(process.env.NOTES_TEST_DEPS || 'harness/node_modules')
+const load = createRequire(import.meta.url)
+const { build } = load(resolve(deps, 'esbuild'))
+const { chromium, expect } = load(resolve(deps, '@playwright/test'))
 const source = await readFile('harness/browser-entry.mjs','utf8')
 const setup = `
 world.data.report_refs=[]

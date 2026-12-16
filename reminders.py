@@ -3,9 +3,12 @@
 * The destination is always explicit (no default); the tool description tells
   the model to ask the user each time unless they named one in the request.
 * Todoist: REST API v1 (``POST /tasks``) with the same token the todoist-lookup
-  plugin uses (TODOIST_API_KEY / TODOIST_API_TOKEN from the environment, else
-  the active profile's .env only: the bound profile or HERMES_HOME when set,
-  ~/.hermes/.env only when neither is set). The token is never returned,
+  plugin uses (TODOIST_API_KEY / TODOIST_API_TOKEN), resolved for the active
+  profile only. A request Hermes has bound to a profile reads that profile's
+  secrets (the host's scoped resolver, else its .env) and never the launch
+  process environment; a multiplexed or secret-scoped request goes through the
+  host's ``get_secret``; otherwise the environment, then the active Hermes
+  home's .env. Any scoping error fails closed. The token is never returned,
   logged, or included in errors. Todoist Desk picks the tasks up on its next sync.
 * Apple Reminders: ``remindctl add <title> [--list L] [--due D] --no-input``
   (list-form argv, never a shell), the CLI the mac-reminders plugin reads with.
@@ -143,52 +146,138 @@ class SendError(Exception):
     """A sanitized, user-presentable failure (never contains credentials)."""
 
 
-def _profile_override() -> str | None:
-    """The host's context-local profile home (set when a request is bound to a profile), if any."""
+# Raised (as a SendError) whenever profile scoping is required but can't be established;
+# deliberately names no path, profile or key value.
+_SCOPE_FAILED = "Todoist wasn't contacted: this profile's API key couldn't be looked up safely"
+
+
+def _scope_failed() -> SendError:
+    return SendError(_SCOPE_FAILED)
+
+
+def _host_constants():
     try:
         import hermes_constants
     except ImportError:
         return None
-    getter = getattr(hermes_constants, "get_hermes_home_override", None)
-    return (getter() or None) if getter is not None else None
+    return hermes_constants
+
+
+def _host_secret_scope():
+    """The host's profile-scoped secret resolver (``agent.secret_scope``), or None when this
+    process has none (standalone use, or a Hermes without it). A resolver that exists but
+    fails to import is an error, not an absence: fail closed."""
+    import importlib
+    try:
+        return importlib.import_module("agent.secret_scope")
+    except ModuleNotFoundError as exc:
+        if exc.name in ("agent", "agent.secret_scope"):
+            return None
+        raise _scope_failed() from None
+    except Exception:
+        raise _scope_failed() from None
+
+
+def _profile_override() -> str | None:
+    """The host's context-local profile home (set when a request is bound to a profile), if any."""
+    getter = getattr(_host_constants(), "get_hermes_home_override", None)
+    if getter is None:
+        return None
+    try:
+        return getter() or None
+    except Exception:
+        raise _scope_failed() from None
+
+
+def _active_home() -> Path:
+    """The active Hermes home when no profile is bound: the host's ``get_hermes_home`` when
+    available (HERMES_HOME, else the platform default incl. HERMES_DATA_DIR_SUFFIX), else the
+    same rule computed here."""
+    getter = getattr(_host_constants(), "get_hermes_home", None)
+    if getter is not None:
+        try:
+            return Path(getter())
+        except Exception:
+            raise _scope_failed() from None
+    home = os.environ.get("HERMES_HOME", "").strip()
+    if home:
+        return Path(os.path.expanduser(os.path.expandvars(home)))
+    return Path.home() / (".hermes" + os.environ.get("HERMES_DATA_DIR_SUFFIX", ""))
 
 
 def _env_files() -> list[Path]:
     """The single .env file of the active profile; never another profile's.
 
-    A bound profile (host override) or an explicit HERMES_HOME selects that
-    profile's ``.env`` only, with no fallback to ``~/.hermes/.env`` (the default
-    profile). Only when neither is set is ``~/.hermes/.env`` used.
+    A bound profile (host override) selects that profile's ``.env`` only; otherwise the
+    active Hermes home's (HERMES_HOME, else the default profile's). No cross-profile fallback.
     """
     override = _profile_override()
     if override:
-        return [Path(override) / ".env"]
-    home = os.environ.get("HERMES_HOME", "").strip()
-    if home:
-        return [Path(os.path.expanduser(os.path.expandvars(home))) / ".env"]
-    return [Path.home() / ".hermes" / ".env"]
+        return [Path(override) / ".env"]  # bound homes are literal, as in the host
+    return [_active_home() / ".env"]
+
+
+def _first_token(lookup: Callable[[str], Any]) -> str | None:
+    for key in _TOKEN_KEYS:
+        value = lookup(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _env_file_token(path: Path) -> str | None:
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for key in _TOKEN_KEYS:
+        for line in lines:
+            s = line.strip()
+            if s.startswith("export "):
+                s = s[7:].strip()
+            if s.startswith(key + "="):
+                value = s[len(key) + 1:].strip().strip("\"'")
+                if value:
+                    return value
+    return None
 
 
 def _todoist_token() -> str | None:
-    for key in _TOKEN_KEYS:
-        value = os.environ.get(key, "").strip()
+    """The active profile's Todoist token, or None when that profile has none.
+
+    * Bound profile (host override): only that profile's own secrets -- the host's
+      ``override_home_secret`` (its .env plus secret sources) when available, else its
+      ``.env``. Never ``os.environ``: in a process launched from another profile that holds
+      the launch profile's .env, even where the host's ``get_secret`` would fall back to it.
+    * Multiplexing or a bound secret scope (no override): the host's ``get_secret`` decides,
+      with no further fallback; an unscoped multiplexed read raises and fails closed.
+    * Otherwise (single profile): the environment, then the active home's ``.env``.
+
+    Any error while establishing the scope raises SendError (fail closed), never a fallback.
+    """
+    override = _profile_override()
+    scope = _host_secret_scope()
+    if override:
+        reader = getattr(scope, "override_home_secret", None)
+        if reader is not None:
+            try:
+                return _first_token(reader)
+            except Exception:
+                raise _scope_failed() from None
+        return _env_file_token(Path(override) / ".env")
+    if scope is not None:
+        try:
+            scoped = bool(scope.is_multiplex_active()) or scope.current_secret_scope() is not None
+            value = _first_token(scope.get_secret)
+        except Exception:  # incl. UnscopedSecretError: never fall back to os.environ
+            raise _scope_failed() from None
+        if value or scoped:
+            return value
+    else:
+        value = _first_token(os.environ.get)
         if value:
             return value
-    for path in _env_files():
-        try:
-            lines = path.read_text(encoding="utf-8").splitlines()
-        except OSError:
-            continue
-        for key in _TOKEN_KEYS:
-            for line in lines:
-                s = line.strip()
-                if s.startswith("export "):
-                    s = s[7:].strip()
-                if s.startswith(key + "="):
-                    value = s[len(key) + 1:].strip().strip("\"'")
-                    if value:
-                        return value
-    return None
+    return _env_file_token(_active_home() / ".env")
 
 
 def todoist_http(method: str, path: str, body: dict | None = None, query: str = "") -> Any:

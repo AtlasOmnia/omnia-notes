@@ -78,7 +78,7 @@ npm --prefix harness ci --ignore-scripts
 npm --prefix harness test
 ```
 
-`npm test` runs `harness/run.sh`, which uses `harness/node_modules` by default. To use
+`npm --prefix harness test` runs `harness/run.sh`, which uses `harness/node_modules` by default. To use
 packages installed somewhere else, set `NOTES_TEST_DEPS` to that `node_modules`
 folder. The browser checks are separate. Set `NOTES_CHROME` to a local Chrome
 executable or provision Chromium through Playwright. From the project root run
