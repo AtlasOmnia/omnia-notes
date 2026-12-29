@@ -86,6 +86,9 @@ executable or provision Chromium through Playwright. From the project root run
 `node harness/browser.mjs --check` for interaction tests. See also the
 [disposable installation checks](tests_release/README.md).
 
+`node harness/voice-browser.mjs` checks the Record menu with a simulated microphone
+and transcription service. It never uses a real one.
+
 Two more browser checks use Hermes Desktop's own compiled styles. Set
 `HERMES_DESKTOP` to the `apps/desktop` folder of a built Hermes checkout, and set
 `NOTES_TEST_DEPS` and `NOTES_CHROME`:

@@ -65,7 +65,8 @@ try {
       if (!(await toolbar.isVisible())) await openAlpha()
       const m = await fit(`${theme}-${width}`)
       await expect(page.getByRole('button', { name: 'Ask AI', exact: true })).toBeVisible()
-      if (width === 375 || width === 1440) {
+      {
+        await page.evaluate(()=>document.querySelector('.hn-root').style.setProperty('--popover','color-mix(in srgb, var(--ui-bg-primary) 50%, transparent)'))
         await page.getByRole('button', { name: 'More', exact: true }).click()
         const menu = page.locator('.hn-more')
         await expect(menu).toBeVisible()
@@ -73,6 +74,9 @@ try {
         assert.ok(box.x >= 0 && box.x + box.width <= width + 0.5, `${theme}-${width}: More menu inside viewport`)
         const file = path.join(out, `editor-${theme}-${width}-more.png`)
         await page.screenshot({ path: file }); receipt.screenshots.push(file)
+        const alpha = await menu.evaluate(el=>{const ctx=document.createElement('canvas').getContext('2d');ctx.fillStyle='transparent';ctx.fillStyle=getComputedStyle(el).backgroundColor;ctx.fillRect(0,0,1,1);return ctx.getImageData(0,0,1,1).data[3]})
+        assert.equal(alpha,255,`${theme}-${width} More background`)
+        await page.evaluate(()=>document.querySelector('.hn-root').style.removeProperty('--popover'))
         await page.keyboard.press('Escape'); await expect(menu).toHaveCount(0)
         if (width === 375) assert.ok(m.visible.length < 18, '375: some commands moved to More')
       }
@@ -151,14 +155,21 @@ try {
   for(const theme of ['light','dark']) for(const width of [1440,768,375]) {
     await page.setViewportSize({width,height:850})
     await page.evaluate(t=>document.documentElement.dataset.theme=t,theme)
+    // Desktop uses translucent fills. Neither the editor nor a tint should show through the card.
+    await page.evaluate(() => document.querySelector('.hn-root').style.setProperty('--ui-bg-primary','color-mix(in srgb, currentColor 10%, transparent)'))
     await page.locator('.hn-ask').click()
     const panel=page.getByRole('dialog',{name:'Ask AI'})
     await expect(panel).toBeVisible()
     await page.screenshot({path:path.join(out,`ask-${theme}-${width}.png`)})
     assert.equal(await panel.evaluate(el=>getComputedStyle(el.parentElement).backgroundColor),'rgba(0, 0, 0, 0)')
-    assert.match(await panel.evaluate(el=>getComputedStyle(el).backgroundColor),/^rgb\(/)
+    const alpha = await panel.evaluate(el=>{
+      const ctx=document.createElement('canvas').getContext('2d');ctx.fillStyle='transparent';ctx.fillStyle=getComputedStyle(el).backgroundColor;ctx.fillRect(0,0,1,1);return ctx.getImageData(0,0,1,1).data[3]
+    })
+    assert.equal(alpha,255,`Ask AI panel must be opaque in ${theme} at ${width}`)
+    await expect(panel.getByRole('button',{name:'Cancel'})).toBeVisible()
     await page.keyboard.press('Escape'); await expect(panel).toHaveCount(0)
   }
+  await page.evaluate(()=>document.querySelector('.hn-root').style.removeProperty('--ui-bg-primary'))
   await page.setViewportSize({width:1440,height:900})
   await page.locator('.hn-ask').click()
   await expect(page.locator('.hn-ai')).toBeVisible()

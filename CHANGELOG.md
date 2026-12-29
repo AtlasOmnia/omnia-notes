@@ -12,6 +12,8 @@ package.
 - Search within a note, preview an AI prompt and review replies before inserting them.
 - Guard unsaved drafts and bulk actions. Hide report controls on new standalone notebooks.
 - Keep the editor undimmed while the Ask AI panel is open.
+- A **Record** menu sits beside Ask AI at every width. **Dictate** types your speech at the cursor, **Record Audio** saves an audio attachment, and **Record + Transcribe** does both. A strip shows the time, level and live text, with Pause, Resume, Stop and Discard. Dictation needs a recent Hermes Desktop and uses the transcription provider in your Hermes Voice settings; Record Audio stays in your notebook.
+- Files, PDFs and recordings added while the cursor is in the middle of a line no longer disappear from the note. They go on their own line below it.
 - Menus, pop-ups and dialogs have solid backgrounds in every theme. Note text no longer shows through them.
 - Right-click menus open at the pointer. In Hermes Desktop they could open off to the side or off-screen.
 - Typing a name for a new folder replaces "New Folder" instead of adding to it. New folders and smart folders open as soon as they are created.

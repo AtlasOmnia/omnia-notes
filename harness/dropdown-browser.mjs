@@ -92,6 +92,7 @@ const cases = {
   'deleted note right-click': ['.hn-cmenu', async () => { await folder('Recently Deleted').click(); await row('Deleted pinned note').click({ button: 'right' }) }, 'wide'],
   'Format (Aa)': ['.hn-popover', fromMore('Paragraph Style…', 'format')],
   'Share / Export': ['.hn-popover', fromMore('Share / Export…', 'share')],
+  'Record': ['.hn-recmenu', async () => { await openNote(); await btn('Record').click() }],
   'More': ['.hn-more', async () => { await openNote(); await btn('More').click() }],
   'Note Info': ['.hn-info', async () => { await openNote(); await btn('More').click(); await page.locator('.hn-more').getByRole('button', { name: 'Note Info…' }).click() }],
   'Find in note': ['.hn-find', async () => { await openNote(); await btn('More').click(); await page.locator('.hn-more').getByRole('button', { name: 'Find in Note…' }).click(); await page.getByLabel('Find in note', { exact: true }).fill('dense') }],

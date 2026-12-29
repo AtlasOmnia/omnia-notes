@@ -61,8 +61,8 @@ const server = http.createServer(async (q, r) => {
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
 const origin = `http://127.0.0.1:${server.address().port}`
 const api = async (p, method = 'GET', body) => { const r = await fetch(origin + BASE + p, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }); const t = await r.text(); if (!r.ok) throw new Error(`${r.status} ${t}`); return t ? JSON.parse(t) : null }
-const browser = await pw.chromium.launch({ executablePath: process.env.NOTES_CHROME, headless: true })
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] })
+const browser = await pw.chromium.launch({ executablePath: process.env.NOTES_CHROME, headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write', 'microphone'] })
 ctx.setDefaultTimeout(5000)
 await ctx.route('**/*', (r) => /^(blob|data):/.test(r.request().url()) || new URL(r.request().url()).origin === origin ? r.continue() : r.abort())
 const page = await ctx.newPage()
@@ -206,6 +206,29 @@ await test('attachments: image, PDF, file, browser, viewer', async () => {
   assert.equal((await api('/notes/' + n.id)).attachments?.length ?? (await api('/state')).notes.find((x) => x.id === n.id).attachments, 3)
   await editor.locator(':scope > img, div:not(.hn-pdf-page) > img').first().click(); await expect(page.locator('.hn-lightbox')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('.hn-lightbox')).toHaveCount(0)
   await folder('Attachments').click(); await expect(page.locator('.hn-grid-item')).toHaveCount(1); await expect(page.locator('.hn-root')).toContainText('plain.txt')
+})
+await test('attachments: a file added mid-line is kept, and the line is not split', async () => {
+  for (const [name, html, sel] of [['line', '<div>alpha omega</div><div>next</div>', 'div'], ['checklist', '<ul class="hn-checklist"><li data-checked="false">alpha omega</li><li data-checked="false">two</li></ul>', 'li'], ['mono', '<pre>alpha omega</pre>', 'pre']]) {
+    const n = await mk(`<h1>Mid ${name}</h1>${html}`); await page.reload(); await all(); await row('Mid ' + name).click(); await editor.getByText('alpha omega').click(); await page.keyboard.press('Meta+ArrowLeft'); for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight')
+    await page.locator('.hn-ed-toolbar input[type=file]').setInputFiles([path.join(out, 'plain.txt'), path.join(out, 'doc.pdf'), path.join(out, 'img.png')])
+    await expect(editor.locator('.hn-file')).toHaveCount(2); await expect(editor.locator('.hn-pdf img')).toHaveCount(1); await expect(editor.locator('img[data-hn-att]').first()).toBeVisible(); await saved()
+    assert.equal((await api('/state')).notes.find((x) => x.id === n.id).attachments, 3, name); await expect(editor.locator(sel).filter({ hasText: 'alpha omega' }).first()).toBeVisible()
+    await page.reload(); await expect(editor.locator('.hn-file')).toHaveCount(2)
+  }
+})
+await test('recording: real recorder saves a playable attachment; dictation lands at the cursor', async () => {
+  const pick = async (m) => { await page.getByRole('button', { name: 'Record', exact: true }).click(); await page.locator('.hn-recmenu').getByRole('menuitem', { name: m, exact: true }).click(); await expect(page.locator('.hn-rec')).toBeVisible() }
+  const strip = (n) => page.locator('.hn-rec').getByRole('button', { name: n, exact: true })
+  const n = await mk('<h1>Rec note</h1><div>start end</div>'); await page.reload(); await all(); await row('Rec note').click(); await editor.getByText('start end').click(); await page.keyboard.press('End')
+  const atts = async () => (await api('/state')).notes.find((x) => x.id === n.id).attachments
+  await pick('Record Audio'); await page.waitForTimeout(2500); await strip('Stop').click(); await expect(editor.locator('.hn-audio')).toHaveCount(1); await saved(); assert.equal(await atts(), 1)
+  const id = await editor.locator('.hn-audio').getAttribute('data-hn-att'), att = await api('/attachments/' + id)
+  assert.match(att.content_type || att.filename, /webm|ogg|mp4|m4a/)
+  const secs = await page.evaluate(async (b64) => { const c = new AudioContext(); const a = await c.decodeAudioData(Uint8Array.from(atob(b64), (x) => x.charCodeAt(0)).buffer); return a.duration }, att.data); assert.ok(secs > 1.5 && secs < 5, `decoded ${secs}s`)
+  await editor.getByText('start end').click(); await page.keyboard.press('Meta+ArrowLeft'); await pick('Dictate'); await page.evaluate(() => { VOICE.partial('hello') }); await expect(page.locator('.hn-rec')).toContainText('hello'); await strip('Stop').click(); await page.evaluate(() => VOICE.settle('Hello there')); await expect(page.locator('.hn-rec')).toHaveCount(0); await saved()
+  assert.match((await api('/notes/' + n.id)).html, /<div>Hello there start end<\/div>/); assert.equal(await atts(), 1)
+  await pick('Record + Transcribe'); await page.waitForTimeout(1500); await strip('Stop').click(); await page.evaluate(() => VOICE.settle('Both words')); await expect(editor.locator('.hn-audio')).toHaveCount(2); await saved(); assert.match((await api('/notes/' + n.id)).html, /Both words/); assert.equal(await atts(), 2)
+  await pick('Record Audio'); await page.waitForTimeout(1200); await strip('Discard').click(); await page.waitForTimeout(1200); assert.equal(await atts(), 2); assert.equal(await page.evaluate(() => VOICE.chat.length), 0)
 })
 await test('tags and smart folders', async () => {
   await mk('<h1>Tagged</h1><div>#work item</div>'); await page.reload(); await page.locator('.hn-tag', { hasText: '#work' }).click(); await expect(page.locator('.hn-scroll .hn-row')).toHaveCount(1)

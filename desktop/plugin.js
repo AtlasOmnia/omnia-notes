@@ -1151,8 +1151,23 @@ const CSS = `
 .hn-link-title{font-weight:600;font-size:14px}
 .hn-link-desc{color:var(--ui-text-secondary);font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .hn-link-site{color:var(--ui-text-tertiary);font-size:11.5px}
-.hn-rec{margin:8px 24px 0;padding:8px 12px;border-radius:10px;display:flex;align-items:center;gap:10px;background:color-mix(in srgb,#ff3b30 12%,transparent)}
-.hn-rec-dot{width:10px;height:10px;border-radius:50%;background:#ff3b30;animation:hn-pulse 1.2s infinite}
+.hn-rec{margin:8px 24px 0;padding:6px 10px;border-radius:10px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;background:color-mix(in srgb,#ff3b30 12%,transparent);font-size:12.5px;min-width:0;box-sizing:border-box;max-width:calc(100% - 48px)}
+.hn-rec-dot{width:10px;height:10px;border-radius:50%;background:#ff3b30;animation:hn-pulse 1.2s infinite;flex:none}
+.hn-rec[data-phase=paused] .hn-rec-dot{animation:none;opacity:.45}
+.hn-rec-mode{font-weight:600;white-space:nowrap}
+.hn-rec-time{font-variant-numeric:tabular-nums;white-space:nowrap}
+.hn-rec-level{width:44px;height:6px;border-radius:3px;background:color-mix(in srgb,currentColor 18%,transparent);overflow:hidden;flex:none}
+.hn-rec-level>span{display:block;height:100%;background:#ff3b30;transition:width .12s linear}
+.hn-rec-text{flex:1 1 120px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ui-text-secondary)}
+.hn-rec-text i{font-style:normal;opacity:.7}
+.hn-rec-btns{display:flex;gap:4px;margin-left:auto;flex:none}
+.hn-rec-btn{height:24px;padding:0 9px;border-radius:6px;border:1px solid var(--ui-stroke-secondary);background:var(--ui-bg-primary,Canvas);color:inherit;font-size:12px;cursor:default}
+.hn-rec-btn:disabled{opacity:.45}
+.hn-rec-btn.is-primary{background:#ff3b30;border-color:#ff3b30;color:#fff}
+.hn-rec-btn:focus-visible{outline:2px solid var(--ui-accent);outline-offset:1px}
+.hn-recmenu{left:auto;right:8px;width:280px;max-width:calc(100% - 16px);max-height:calc(100% - 52px);overflow:auto;box-sizing:border-box}
+.hn-recmenu .hn-rec-notice{margin:4px 8px 6px;font-size:11.5px;line-height:1.4;color:var(--ui-text-secondary)}
+.hn-recmenu button small{display:block;font-size:11px;color:var(--ui-text-tertiary,var(--ui-text-secondary))}
 @keyframes hn-pulse{50%{opacity:.3}}
 .hn-tags{display:flex;flex-wrap:wrap;gap:6px;padding:4px 12px 8px}
 .hn-tag{padding:2px 9px;border-radius:11px;border:1px solid var(--ui-stroke-secondary);background:transparent;color:var(--ui-text-secondary);font-size:12px;cursor:default}
@@ -1317,7 +1332,7 @@ const CSS = `
 .hn-cmenu,.hn-popover,.hn-float,.hn-find,.hn-modal,.hn-version-banner,.hn-split-btn,.hn-focus-exit,.hn-focus-exit.hn-tb:hover:not(:disabled){background:linear-gradient(var(--ui-bg-elevated,Canvas),var(--ui-bg-elevated,Canvas)) Canvas}
 .hn-cmenu,.hn-popover,.hn-float,.hn-find,.hn-modal,.hn-version-banner{color:var(--ui-text-primary,CanvasText)}
 .hn-popover,.hn-modal{box-sizing:border-box}
-.hn-cmenu .hn-cmenu-label,.hn-more-label,.hn-popover .hn-kbd,.hn-info dt,.hn-find-count{color:var(--ui-text-secondary)}
+.hn-cmenu .hn-cmenu-label,.hn-more-label,.hn-popover .hn-kbd,.hn-recmenu button small,.hn-info dt,.hn-find-count{color:var(--ui-text-secondary)}
 `
 
 /** Destructive confirmations fail closed: without a confirmation API nothing is deleted. */
@@ -2554,6 +2569,49 @@ function exec(cmd, value) {
   try { return document.execCommand(cmd, false, value) === true } catch { return false /* unsupported */ }
 }
 
+/** The block (line, list item, cell…) holding `node`, or the editor itself. */
+function lineBlock(editor, node) {
+  const el = node?.nodeType === 1 ? node : node?.parentElement
+  const block = el?.closest('p,div,li,td,th,h1,h2,h3,pre,blockquote')
+  return block && editor.contains(block) ? block : editor
+}
+
+/** Text of the caret's own line before and after `range`. */
+function lineAround(editor, range) {
+  const block = lineBlock(editor, range.startContainer)
+  const side = (from, to) => {
+    const r = document.createRange()
+    r.selectNodeContents(block)
+    if (from) r.setStart(...from)
+    if (to) r.setEnd(...to)
+    return r
+  }
+  return { before: side(null, [range.startContainer, range.startOffset]), after: side([range.endContainer, range.endOffset], null) }
+}
+
+/** Insert an uploaded attachment at the caret. Chrome drops a file chip when text follows the caret
+ *  on that line, which loses the attachment, so a chip goes on its own line below the caret's. */
+export function insertAttachment(editor, html, id) {
+  const has = () => Array.from(editor.querySelectorAll('[data-hn-att]')).some((n) => n.getAttribute('data-hn-att') === id)
+  const sel = window.getSelection()
+  const range = sel?.rangeCount ? sel.getRangeAt(0) : null
+  if (/^<div><span/.test(html) && range && editor.contains(range.endContainer)) {
+    const block = lineBlock(editor, range.endContainer)
+    const end = document.createRange()
+    if (block !== editor) { end.selectNodeContents(block); end.collapse(false) } else if (range.endContainer !== editor) {
+      let n = range.endContainer // loose text at the top level: stop at the end of its line
+      while (n.parentNode !== editor) n = n.parentNode
+      while (n.nextSibling && !/^(BR|P|DIV|UL|OL|TABLE|H[1-3]|PRE|BLOCKQUOTE)$/.test(n.nextSibling.nodeName)) n = n.nextSibling
+      end.setStartAfter(n)
+      end.collapse(true)
+    } else end.setStart(range.endContainer, range.endOffset)
+    sel.removeAllRanges()
+    sel.addRange(end)
+  }
+  exec('insertHTML', html)
+  if (!has()) editor.insertAdjacentHTML('beforeend', html) // never lose an uploaded file
+}
+
 function closestList(editor) {
   const sel = window.getSelection()
   let node = sel && sel.anchorNode
@@ -2708,14 +2766,15 @@ export function editorView(value) {
 }
 
 const TB_W = 30 // 28px button + 2px gap
-// Display order: [id, width]. Ask AI and More are always shown and budgeted in TOOLBAR_FIXED.
+// Display order: [id, width]. Record, Ask AI and More are always shown and budgeted in TOOLBAR_FIXED.
 const TOOLBAR_ITEMS = [
   ['format'], ['bold'], ['italic'], ['underline'], ['strike'],
-  ['bullets'], ['numbers'], ['checklist'], ['quote'], ['highlight'], ['table'], ['attach'], ['record'],
+  ['bullets'], ['numbers'], ['checklist'], ['quote'], ['highlight'], ['table'], ['attach'],
   ['folder', 156], ['pin'], ['lock'], ['share'], ['trash']
 ]
-const TOOLBAR_PRIORITY = ['format', 'bold', 'italic', 'checklist', 'trash', 'bullets', 'pin', 'underline', 'share', 'numbers', 'lock', 'highlight', 'strike', 'quote', 'folder', 'table', 'attach', 'record']
-const TOOLBAR_FIXED = TB_W /* More */ + 84 /* labelled Ask AI */ + 2 * 15 /* separator + safety */
+const TOOLBAR_PRIORITY = ['format', 'bold', 'italic', 'checklist', 'trash', 'bullets', 'pin', 'underline', 'share', 'numbers', 'lock', 'highlight', 'strike', 'quote', 'folder', 'table', 'attach']
+// Record sits beside Ask AI at every width, so it is budgeted here rather than overflowing to More.
+const TOOLBAR_FIXED = TB_W /* More */ + TB_W /* Record */ + 84 /* labelled Ask AI */ + 2 * 15 /* separator + safety */
 
 /** Which toolbar commands fit in `width` px (content box). Unmeasured (0) shows everything. */
 export function toolbarLayout(width, available = TOOLBAR_PRIORITY) {
@@ -3181,6 +3240,428 @@ export function AskAiPanel({ noteId, meta, editorRef, rangeRef = null, markDirty
   })
 }
 
+/* ------------------------------------------------------------ Recording -- */
+// Three modes from the toolbar's Record menu:
+//   Dictate             SDK useSurfaceDictation only; settled text lands at the remembered caret.
+//   Record Audio        local MediaRecorder only; saved to this note as an attachment.
+//   Record + Transcribe both at once, each with its own mic stream (no global patching).
+// Dictation is optional: an older Desktop SDK has no useSurfaceDictation, so the modes that need
+// it are disabled and the module still loads. No provider or network code lives here: the SDK
+// owns STT, routed to the Desktop connection + profile this note page belongs to.
+//
+// Optional members are read from the SDK namespace object itself, not named-imported: a named
+// import of a member an older Desktop lacks fails the whole module link. The runtime loader's
+// '@hermes/plugin-sdk' shim re-exports exactly this documented object
+// (globalThis.__HERMES_PLUGIN_SDK__, see apps/desktop/src/sdk/index.ts and sdk/runtime.ts), so it
+// is the same namespace a `import * as` would give. A second import statement is avoided because
+// the plugin's existing test loaders rewrite only the first '@hermes/plugin-sdk' specifier.
+// Read once at module evaluation (hook identity must not change between renders); never written.
+function sdkNamespace() {
+  try { const ns = globalThis.__HERMES_PLUGIN_SDK__; return ns && typeof ns === 'object' ? ns : null } catch { return null }
+}
+const SDK_DICTATION = (() => { const fn = sdkNamespace()?.useSurfaceDictation; return typeof fn === 'function' ? fn : null })()
+const useNoDictation = () => null
+const useOptionalDictation = SDK_DICTATION || useNoDictation
+export const RECORD_MODES = [
+  { id: 'dictate', label: 'Dictate', stt: true, audio: false, hint: 'Speech to text at the cursor' },
+  { id: 'audio', label: 'Record Audio', stt: false, audio: true, hint: 'Audio attachment only, no transcription' },
+  { id: 'both', label: 'Record + Transcribe', stt: true, audio: true, hint: 'Audio attachment plus text at the cursor' }
+]
+const STT_START_TIMEOUT_MS = 20_000
+const noop = () => {}
+function recordingOwner() {
+  const current = host.state.focusedSessionOwner?.get?.()
+  if (current) return { connectionId: current.connectionId, profile: current.profile }
+  return { connectionId: host.state.connectionId?.get?.() || null, profile: readHostProfile() }
+}
+function matchesRecordingOwner(s) {
+  const owner = recordingOwner()
+  return s.owner.connectionId === owner.connectionId && s.owner.profile === owner.profile && s.profile === profileKey(readHostProfile())
+}
+/** What this window can record right now; the menu disables (never hides) the rest. */
+export function recordCapabilities() {
+  const audio = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined'
+  return { stt: !!SDK_DICTATION, audio }
+}
+function recordingName(startedAt, ext) {
+  const d = new Date(startedAt)
+  const pad = (v) => String(v).padStart(2, '0')
+  return `Recording ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${ext}`
+}
+const plainSpeech = (text) => String(text ?? '').replace(/\s+/g, ' ').trim()
+
+/**
+ * One recording session per editor. State lives in a ref (callbacks from the SDK, MediaRecorder
+ * and getUserMedia can arrive late); every callback checks it still belongs to the live session.
+ */
+function useNoteRecorder({ noteId, editorRef, rangeRef, rememberRange, markDirty, uploadRef, blocked }) {
+  const [, setVersion] = useState(0)
+  const rerender = () => setVersion((n) => n + 1)
+  const sRef = useRef(null)
+  const seq = useRef(0)
+  const accept = useRef(noop)
+  const onText = useCallback((text) => accept.current(text), [])
+  const pinned = sRef.current?.owner
+  const dictation = useOptionalDictation({
+    focusInput: noop, // never move the caret or steal focus from the strip
+    onTranscript: onText,
+    onTranscriptAndSend: onText, // nothing is ever sent to chat from a note
+    owner: pinned || recordingOwner()
+  })
+  const dRef = useRef(dictation)
+  dRef.current = dictation
+  const sttStatus = dictation?.status || 'idle'
+
+  const elapsed = (s) => (s.activeMs + (s.phase === 'recording' && s.resumedAt ? Date.now() - s.resumedAt : 0)) / 1000
+
+  const releaseAudio = (s) => {
+    try { s.stream?.getTracks().forEach((t) => t.stop()) } catch { /* already stopped */ }
+    s.stream = null
+    try { s.audioCtx?.close?.() } catch { /* closed */ }
+    s.audioCtx = null
+    s.analyser = null
+  }
+  const end = (s) => {
+    clearTimeout(s.sttTimer)
+    releaseAudio(s)
+    if (sRef.current === s) { sRef.current = null; rerender() }
+  }
+
+  /** Drop everything owned by the session: no insert, no upload, mic tracks closed. */
+  const abort = (reason) => {
+    const s = sRef.current
+    if (!s) return
+    s.cancelled = true
+    if (s.stt.phase !== 'off') { try { dRef.current?.cancel() } catch { /* hook gone */ } s.stt.phase = 'off' }
+    try { if (s.recorder && s.recorder.state !== 'inactive') s.recorder.stop() } catch { /* inactive */ }
+    end(s)
+    const msg = {
+      note: 'Recording stopped because you switched notes. Nothing was added.',
+      closed: 'Recording stopped because the note was closed. Nothing was added.',
+      profile: 'Recording stopped because the Desktop profile changed. Nothing was added or uploaded.',
+      locked: 'Recording stopped because the note became read-only or locked. Nothing was added.'
+    }[reason]
+    if (msg) host.notify({ kind: 'warning', message: msg })
+  }
+
+  /** Insert settled plain text at the remembered caret, after any selection, never replacing it. */
+  const insertText = (s, text) => {
+    const el = editorRef.current
+    if (!el || !text || blockedRef.current) return false
+    let r = s.range && el.contains(s.range.startContainer) ? s.range.cloneRange() : null
+    if (!r) { r = document.createRange(); r.selectNodeContents(el); r.collapse(false) }
+    r.collapse(false)
+    let lead = '', tail = ''
+    try {
+      const line = lineAround(el, r)
+      const prev = line.before.toString().slice(-1), next = line.after.toString().slice(0, 1)
+      if (prev && !/\s/.test(prev) && !/^[\s.,;:!?)]/.test(text)) lead = ' '
+      if (next && /[\p{L}\p{N}]/u.test(next)) tail = ' '
+    } catch { /* boundary outside editor: no spacing */ }
+    const node = document.createTextNode(lead + text + tail)
+    r.insertNode(node)
+    const after = document.createRange()
+    after.setStartAfter(node)
+    after.collapse(true)
+    s.range = after
+    rangeRef.current = after.cloneRange()
+    markDirty()
+    return true
+  }
+
+  const finishIfDone = (s) => {
+    if (sRef.current !== s || s.cancelled || s.phase !== 'stopping') return
+    if (s.stt.phase !== 'off' || (s.recorder && !s.audioDone)) return
+    if (!matchesRecordingOwner(s) || blockedRef.current) { abort(blockedRef.current ? 'locked' : 'profile'); return }
+    const text = s.segments.join(' ')
+    const inserted = text ? insertText(s, text) : false
+    if (text && !inserted) host.notify({ kind: 'error', message: 'The transcript couldn’t be added to this note.' })
+    if (s.audioFile && !blockedRef.current) {
+      if (s.range && editorRef.current?.contains(s.range.startContainer)) rangeRef.current = s.range.cloneRange()
+      uploadRef.current?.([s.audioFile], { [s.audioFile.name]: { duration: s.audioSeconds } })
+    } else if (s.mode.audio && !s.audioFile && !s.audioFailed) {
+      host.notify({ kind: 'warning', message: 'No audio was captured.' })
+    }
+    if (s.mode.stt && !s.mode.audio && !text && !s.sttFailed) host.notify({ kind: 'info', message: 'No speech was transcribed. Nothing was added.' })
+    end(s)
+  }
+
+  const sttGone = (s, why) => {
+    s.stt.phase = 'off'
+    s.sttFailed = true
+    clearTimeout(s.sttTimer)
+    if (!s.mode.audio && !s.segments.length) {
+      host.notify({ kind: 'error', message: `Dictation didn’t start${why ? `: ${why}` : ''}. Check microphone access and this profile’s Voice settings.` })
+      end(s)
+      return
+    }
+    host.notify({ kind: 'warning', message: s.mode.audio ? 'Transcription stopped; the audio recording continues.' : 'Dictation stopped. Kept text is added when you press Stop.' })
+    if (!s.mode.audio && s.phase === 'recording') { s.activeMs += Date.now() - s.resumedAt; s.resumedAt = 0; s.phase = 'paused' }
+    rerender()
+    finishIfDone(s)
+  }
+
+  const startStt = (s) => {
+    const d = dRef.current
+    if (!d || s.stt.phase !== 'off') return
+    s.stt = { phase: 'starting', got: false, stopAsked: false }
+    clearTimeout(s.sttTimer)
+    s.sttTimer = setTimeout(() => { if (sRef.current === s && s.stt.phase === 'starting') { try { dRef.current?.cancel() } catch { /* gone */ } sttGone(s, 'no microphone or transcription service answered') } }, STT_START_TIMEOUT_MS)
+    d.dictate()
+  }
+  const stopStt = (s) => {
+    if (s.stt.phase === 'on') { s.stt.phase = 'finishing'; s.stt.stopAsked = true; dRef.current?.dictate() }
+    else if (s.stt.phase === 'starting') { clearTimeout(s.sttTimer); try { dRef.current?.cancel() } catch { /* gone */ } s.stt.phase = 'off' }
+  }
+
+  accept.current = (raw) => {
+    const s = sRef.current
+    const text = plainSpeech(raw)
+    // One settled transcript per segment, only for the live session: late or repeated callbacks drop.
+    if (!s || s.cancelled || !text || s.stt.got || (s.stt.phase !== 'on' && s.stt.phase !== 'finishing')) return
+    s.stt.got = true
+    s.segments.push(text)
+    rerender()
+  }
+
+  // Follow the SDK take: recording → transcribing → idle.
+  useEffect(() => {
+    const s = sRef.current
+    if (sttStatus === 'recording' && (!s || s.cancelled || (s.stt.phase !== 'starting' && s.stt.phase !== 'on'))) {
+      try { dRef.current?.cancel() } catch { /* gone */ } // a late mic-open nobody wants: close it
+      return
+    }
+    if (!s) return
+    if (sttStatus === 'recording' && s.stt.phase === 'starting') {
+      clearTimeout(s.sttTimer)
+      s.stt.phase = 'on'
+      if (s.phase === 'paused' || s.phase === 'stopping') stopStt(s)
+      rerender()
+    } else if (sttStatus === 'transcribing' && s.stt.phase === 'on') {
+      s.stt.phase = 'finishing' // the SDK's own time limit ended the take
+    } else if (sttStatus === 'idle' && (s.stt.phase === 'on' || s.stt.phase === 'finishing')) {
+      const asked = s.stt.stopAsked
+      s.stt.phase = 'off'
+      if (!asked && s.phase === 'recording') {
+        if (s.mode.audio) host.notify({ kind: 'info', message: 'Transcription segment ended; the audio recording continues. Pause and Resume to transcribe more.' })
+        else { s.activeMs += Date.now() - s.resumedAt; s.resumedAt = 0; s.phase = 'paused'; host.notify({ kind: 'info', message: 'Dictation paused. Resume to continue or Stop to add the text.' }) }
+      }
+      rerender()
+      finishIfDone(s)
+    }
+  }, [sttStatus])
+
+  const startAudio = async (s) => {
+    let stream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch (err) {
+      if (sRef.current !== s || s.cancelled) return
+      s.audioFailed = true
+      s.recorder = null
+      const msg = `Microphone unavailable: ${err?.message || err}. Check System Settings › Privacy › Microphone for Hermes.`
+      if (s.mode.stt && s.stt.phase !== 'off') { host.notify({ kind: 'warning', message: `${msg} Transcription continues without an audio file.` }); rerender(); finishIfDone(s) }
+      else { host.notify({ kind: 'error', message: msg }); s.cancelled = true; if (s.stt.phase !== 'off') stopStt(s); end(s) }
+      return
+    }
+    // Permission race: the session ended (Discard, note/profile switch, unmount) while asking.
+    if (sRef.current !== s || s.cancelled || s.phase === 'stopping') {
+      stream.getTracks().forEach((t) => t.stop())
+      if (sRef.current === s && s.phase === 'stopping') { s.audioFailed = true; s.recorder = null; finishIfDone(s) }
+      return
+    }
+    s.stream = stream
+    const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported?.(t)) || ''
+    let recorder
+    try { recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined) } catch (err) {
+      s.audioFailed = true; s.recorder = null; releaseAudio(s)
+      host.notify({ kind: 'error', message: `Audio recording couldn’t start: ${err?.message || err}` })
+      if (!(s.mode.stt && s.stt.phase !== 'off')) { s.cancelled = true; end(s) } else rerender()
+      return
+    }
+    const chunks = []
+    recorder.ondataavailable = (ev) => { if (ev.data?.size) chunks.push(ev.data) }
+    recorder.onerror = () => {
+      if (sRef.current !== s || s.cancelled) return
+      s.audioFailed = true
+      releaseAudio(s)
+      host.notify({ kind: 'error', message: 'Recording interrupted. Stop to keep any audio or text already captured.' })
+      rerender()
+    }
+    recorder.onstop = () => {
+      releaseAudio(s)
+      if (sRef.current !== s || s.cancelled) return // discarded or switched: never upload stale audio
+      s.audioSeconds = elapsed(s)
+      if (chunks.length) {
+        const mime = (recorder.mimeType || type || 'audio/webm').split(';')[0]
+        const ext = mime.includes('ogg') ? 'ogg' : mime.includes('mp4') ? 'm4a' : 'webm'
+        s.audioFile = new File(chunks, recordingName(s.startedAt, ext), { type: mime })
+      }
+      s.audioDone = true
+      finishIfDone(s)
+    }
+    s.recorder = recorder
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext
+      if (AC) { const ctx = new AC(); const an = ctx.createAnalyser(); an.fftSize = 256; ctx.createMediaStreamSource(stream).connect(an); s.audioCtx = ctx; s.analyser = an }
+    } catch { /* levels are optional */ }
+    try { recorder.start(1000) } catch {
+      releaseAudio(s)
+      s.audioFailed = true; s.recorder = null
+      host.notify({ kind: 'error', message: 'Audio capture could not start.' })
+      if (!s.mode.stt || s.stt.phase === 'off') end(s)
+      else rerender()
+      return
+    }
+    if (s.phase === 'paused' && recorder.state === 'recording') recorder.pause?.()
+    rerender()
+  }
+
+  const start = (modeId) => {
+    if (sRef.current || blockedRef.current) return
+    const mode = RECORD_MODES.find((m) => m.id === modeId)
+    const caps = recordCapabilities()
+    if (!mode || (mode.stt && !caps.stt) || (mode.audio && !caps.audio)) {
+      host.notify({ kind: 'error', message: mode?.stt && !caps.stt ? 'Dictation needs a newer Hermes Desktop.' : 'Audio recording isn’t available in this window.' })
+      return
+    }
+    rememberRange()
+    const el = editorRef.current
+    const r = rangeRef.current && el?.contains(rangeRef.current.startContainer) ? rangeRef.current.cloneRange() : null
+    if (r) r.collapse(false) // keep any selection intact: insert after it
+    const s = {
+      id: ++seq.current, mode, noteId, phase: 'recording', startedAt: Date.now(), resumedAt: Date.now(), activeMs: 0,
+      range: r, segments: [], stt: { phase: 'off' }, owner: recordingOwner(),
+      recorder: mode.audio ? 'pending' : null, audioDone: false, audioFile: null, cancelled: false
+    }
+    s.profile = profileKey(readHostProfile())
+    sRef.current = s
+    rerender()
+    if (mode.stt) startStt(s)
+    if (mode.audio) startAudio(s)
+  }
+  const pause = () => {
+    const s = sRef.current
+    if (!s || s.phase !== 'recording' || s.stt.phase === 'starting') return
+    s.activeMs += Date.now() - s.resumedAt
+    s.resumedAt = 0
+    s.phase = 'paused'
+    if (s.recorder?.state === 'recording') s.recorder.pause?.()
+    stopStt(s) // finish the segment; its text is kept as a draft until Stop
+    rerender()
+  }
+  const resume = () => {
+    const s = sRef.current
+    if (!s || s.phase !== 'paused' || s.stt.phase === 'finishing' || blockedRef.current) return
+    s.phase = 'recording'
+    s.resumedAt = Date.now()
+    if (s.recorder?.state === 'paused') s.recorder.resume?.()
+    if (s.mode.stt && dRef.current) startStt(s)
+    rerender()
+  }
+  const stop = () => {
+    const s = sRef.current
+    if (!s || s.phase === 'stopping') return
+    if (s.phase === 'recording') { s.activeMs += Date.now() - s.resumedAt; s.resumedAt = 0 }
+    s.phase = 'stopping'
+    stopStt(s)
+    if (s.recorder && s.recorder !== 'pending') { try { if (s.recorder.state !== 'inactive') s.recorder.stop(); else s.audioDone = true } catch { s.audioDone = true } }
+    if (s.recorder === 'pending') { s.recorder = null; s.audioFailed = true } // Late permission is released by startAudio.
+    rerender()
+    finishIfDone(s)
+  }
+  const discard = () => {
+    if (!sRef.current) return
+    abort()
+    host.notify({ kind: 'info', message: 'Recording discarded. Nothing was added.' })
+  }
+
+  const blockedRef = useRef(blocked)
+  blockedRef.current = blocked
+  const abortRef = useRef(abort)
+  abortRef.current = abort
+  useEffect(() => { if (blocked && sRef.current) abortRef.current('locked') }, [blocked])
+  // Declared first so its cleanup runs first on unmount (one 'closed' notice; the note cleanup is then a no-op).
+  const gone = useRef(false)
+  useEffect(() => { gone.current = false; return () => { gone.current = true; abortRef.current('closed') } }, [])
+  useEffect(() => () => abortRef.current(gone.current ? null : 'note'), [noteId])
+
+  const s = sRef.current
+  const sid = s?.id
+  // Profile switch: the note store and the STT owner both changed under the session.
+  useEffect(() => {
+    if (!sid) return
+    const check = () => {
+      const cur = sRef.current
+      if (cur?.id === sid && !matchesRecordingOwner(cur)) abortRef.current('profile')
+    }
+    const off = [host.state.profile, host.state.focusedSessionOwner, host.state.connectionId].map(atom => atom?.listen?.(check))
+    check()
+    return () => off.forEach(un => un?.())
+  }, [sid])
+  // Elapsed time and level meter.
+  useEffect(() => {
+    if (!sid) return
+    const t = setInterval(rerender, 250)
+    return () => clearInterval(t)
+  }, [sid])
+
+  let level = null
+  if (s) {
+    if (s.stt.phase === 'on' && typeof dictation?.activity?.levelStore?.get === 'function') {
+      const v = Number(dictation.activity.levelStore.get())
+      if (Number.isFinite(v)) level = Math.max(0, Math.min(1, v))
+    } else if (s.analyser && s.phase === 'recording') {
+      try {
+        const buf = new Uint8Array(s.analyser.fftSize)
+        s.analyser.getByteTimeDomainData(buf)
+        let sum = 0
+        for (const b of buf) sum += ((b - 128) / 128) ** 2
+        level = Math.min(1, Math.sqrt(sum / buf.length) * 3)
+      } catch { level = null }
+    }
+  }
+  const view = s ? {
+    mode: s.mode, phase: s.phase, elapsed: elapsed(s), level,
+    partial: s.stt.phase === 'on' ? plainSpeech(dictation?.activity?.partial) : '',
+    draft: s.segments.join(' '), stt: s.stt.phase, audio: s.mode.audio ? (s.audioFailed ? 'failed' : s.recorder === 'pending' ? 'starting' : s.recorder ? 'on' : 'off') : null
+  } : null
+  return { view, start, pause, resume, stop, discard }
+}
+
+function RecordStrip({ rec, stopRef }) {
+  const v = rec.view
+  const paused = v.phase === 'paused', stopping = v.phase === 'stopping'
+  const status = stopping ? 'Finishing…' : paused ? (v.stt === 'finishing' ? 'Finishing segment…' : 'Paused') : v.stt === 'starting' || v.audio === 'starting' ? 'Starting…' : 'Recording'
+  const text = v.partial || v.draft
+  return jsxs('div', {
+    className: 'hn-rec',
+    role: 'region',
+    'aria-label': `${v.mode.label} in progress`,
+    'data-mode': v.mode.id,
+    'data-phase': v.phase,
+    children: [
+      jsx('span', { className: 'hn-rec-dot', 'aria-hidden': true }, 'dot'),
+      jsx('span', { className: 'hn-rec-mode', children: `${v.mode.label} · ${status}` }, 'mode'),
+      jsx('span', { className: 'hn-rec-time', 'aria-label': 'Elapsed', children: formatDuration(v.elapsed) }, 'time'),
+      v.level === null ? null : jsx('span', { className: 'hn-rec-level', role: 'meter', 'aria-label': 'Input level', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(v.level * 100), children: jsx('span', { style: { width: `${Math.round(v.level * 100)}%` } }) }, 'lvl'),
+      v.mode.stt
+        ? jsx('span', { className: 'hn-rec-text', 'aria-live': 'polite', 'data-hn-rec-partial': v.partial ? '' : undefined, title: text || undefined, children: text ? (v.partial && v.draft ? [v.draft + ' ', jsx('i', { children: v.partial }, 'p')] : v.partial ? jsx('i', { children: v.partial }) : v.draft) : (v.stt === 'off' && !paused && !stopping ? 'Transcription off' : 'Listening…') }, 'text')
+        : jsx('span', { className: 'hn-rec-text', children: 'Saved to this note when you stop' }, 'text'),
+      jsxs('span', {
+        className: 'hn-rec-btns',
+        children: [
+          paused
+            ? jsx('button', { type: 'button', className: 'hn-rec-btn', 'aria-label': 'Resume', disabled: v.stt === 'finishing', onClick: rec.resume, children: 'Resume' }, 'resume')
+            : jsx('button', { type: 'button', className: 'hn-rec-btn', 'aria-label': 'Pause', disabled: stopping || v.stt === 'starting', onClick: rec.pause, children: 'Pause' }, 'pause'),
+          jsx('button', { ref: stopRef, type: 'button', className: 'hn-rec-btn is-primary', 'aria-label': 'Stop', disabled: stopping, onClick: rec.stop, children: 'Stop' }, 'stop'),
+          jsx('button', { type: 'button', className: 'hn-rec-btn', 'aria-label': 'Discard', onClick: rec.discard, children: 'Discard' }, 'discard')
+        ]
+      }, 'btns')
+    ]
+  })
+}
+
 function Editor({ noteId, folders, onDeleted, onMoved }) {
   const queryClient = useQueryClient()
   const editorRef = useRef(null)
@@ -3203,9 +3684,10 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
   const [dragging, setDragging] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [lockDialog, setLockDialog] = useState(null) // {mode, then}
-  const [rec, setRec] = useState(null) // {startedAt}
-  const [recTick, setRecTick] = useState(0)
-  const recRef = useRef(null)
+  const [recOpen, setRecOpen] = useState(false)
+  const recBtnRef = useRef(null)
+  const recStopRef = useRef(null)
+  const uploadRef = useRef(null)
   const lockKey = useLockKey()
   const lockedRef = useRef(false)
   const lockConfigured = !!queryClient.getQueryData(stateKey())?.lock_configured
@@ -3446,7 +3928,6 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
   useEffect(() => () => {
     const el = editorRef.current
     const blank = el && !lockedRef.current && !htmlToLines(el.innerHTML).length
-    if (recRef.current) recRef.current.cancel()
     const flushed = saveRef.current ? saveRef.current() : Promise.resolve()
     flushed.then(() => {
       if (blank) {
@@ -3459,6 +3940,7 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
 
   const sealed = !!meta?.locked && !lockKey
   const readOnly = !!meta?.deleted_at || sealed
+  const recorder = useNoteRecorder({ noteId, editorRef, rangeRef, rememberRange: () => rememberRange(), markDirty, uploadRef, blocked: readOnly || !meta || !!meta?.locked })
 
   // Toolbar buttons keep the editor selection for pointer users (mousedown is cancelled)
   // and restore the last editor range for keyboard users, whose focus is on the button.
@@ -3511,12 +3993,12 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
     setView({ size: d === 0 ? 'm' : TEXT_SIZES[Math.min(TEXT_SIZES.length - 1, Math.max(0, i + d))] })
   }
 
-  const closePopovers = () => { setFormatOpen(false); setMoreOpen(false); setShareOpen(false); setInfoOpen(false) }
+  const closePopovers = () => { setFormatOpen(false); setMoreOpen(false); setShareOpen(false); setInfoOpen(false); setRecOpen(false) }
   const togglePopover = (which) => {
     rememberRange()
-    const was = { format: formatOpen, more: moreOpen, share: shareOpen, info: infoOpen }[which]
+    const was = { format: formatOpen, more: moreOpen, share: shareOpen, info: infoOpen, record: recOpen }[which]
     closePopovers()
-    if (!was) ({ format: setFormatOpen, more: setMoreOpen, share: setShareOpen, info: setInfoOpen })[which](true)
+    if (!was) ({ format: setFormatOpen, more: setMoreOpen, share: setShareOpen, info: setInfoOpen, record: setRecOpen })[which](true)
   }
 
   // Floating formatting bar for a real, non-empty selection inside an editable note.
@@ -3615,10 +4097,10 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
 
   // Move focus into an opened menu so keyboard users land on its first command.
   useEffect(() => {
-    if (!(moreOpen || formatOpen || infoOpen || shareOpen)) return
+    if (!(moreOpen || formatOpen || infoOpen || shareOpen || recOpen)) return
     const first = popRef.current?.querySelector('button:not(:disabled),select')
     first?.focus()
-  }, [moreOpen, formatOpen, infoOpen, shareOpen])
+  }, [moreOpen, formatOpen, infoOpen, shareOpen, recOpen])
 
   const saveNow = () => {
     if (readOnly) return
@@ -3632,14 +4114,15 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
     const mod = e.metaKey || e.ctrlKey
     const k = (e.key || '').toLowerCase()
     if (e.key === 'Escape') {
-      if (formatOpen || moreOpen || shareOpen || infoOpen || float || find) {
+      if (formatOpen || moreOpen || shareOpen || infoOpen || recOpen || float || find) {
         e.preventDefault()
         e.stopPropagation()
-        const fromMore = moreOpen
+        const fromMore = moreOpen, fromRec = recOpen
         closePopovers()
         setFloat(null)
         if (find) closeFind()
         else if (fromMore) moreBtnRef.current?.focus()
+        else if (fromRec) recBtnRef.current?.focus()
       }
       return
     }
@@ -3692,7 +4175,7 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
           sel.removeAllRanges()
           sel.addRange(r)
         }
-        exec('insertHTML', attachmentHtml({ ...att, ...(extra[file.name] || {}) }))
+        insertAttachment(el, attachmentHtml({ ...att, ...(extra[file.name] || {}) }), att.id)
         rememberRange()
         hydrateImages(el)
         markDirty()
@@ -3704,6 +4187,7 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
       }
     }
   }
+  uploadRef.current = uploadFiles
 
   const onDragOver = (e) => {
     if (readOnly || !Array.from(e.dataTransfer?.types || []).includes('Files')) return
@@ -3838,50 +4322,7 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
       .finally(() => el?.querySelector(`a[data-hn-pending="${token}"]`)?.removeAttribute('data-hn-pending'))
   }
 
-  /* ---- audio recording (MediaRecorder; stored as a local attachment) ---- */
-  const startRecording = async () => {
-    if (readOnly || recRef.current) return
-    if (meta?.locked) { host.notify({ kind: 'warning', message: 'Locked notes can’t hold recordings. Remove the lock first.' }); return }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      host.notify({ kind: 'error', message: 'Audio recording isn’t available in this window.' })
-      return
-    }
-    rememberRange()
-    let stream
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    } catch (err) {
-      host.notify({ kind: 'error', message: `Microphone unavailable: ${err?.message || err}. Check System Settings › Privacy › Microphone for Hermes.` })
-      return
-    }
-    const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported?.(t)) || ''
-    const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined)
-    const chunks = []
-    const startedAt = Date.now()
-    let cancelled = false
-    recorder.ondataavailable = (ev) => { if (ev.data?.size) chunks.push(ev.data) }
-    recorder.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop())
-      recRef.current = null
-      setRec(null)
-      if (cancelled || !chunks.length) return
-      const mime = (recorder.mimeType || type || 'audio/webm').split(';')[0]
-      const ext = mime.includes('ogg') ? 'ogg' : mime.includes('mp4') ? 'm4a' : 'webm'
-      const d = new Date(startedAt)
-      const pad = (v) => String(v).padStart(2, '0')
-      const name = `Recording ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${ext}`
-      const file = new File(chunks, name, { type: mime })
-      uploadFiles([file], { [name]: { duration: (Date.now() - startedAt) / 1000 } })
-    }
-    recorder.start(1000)
-    recRef.current = { stop: () => recorder.state !== 'inactive' && recorder.stop(), cancel: () => { cancelled = true; if (recorder.state !== 'inactive') recorder.stop() } }
-    setRec({ startedAt })
-  }
-  useEffect(() => {
-    if (!rec) return
-    const t = setInterval(() => setRecTick((v) => v + 1), 500)
-    return () => clearInterval(t)
-  }, [rec])
+  /* ---- recording: see useNoteRecorder (Record menu beside Ask AI) ---- */
 
   /* ---- sharing (local: clipboard, file export, mail, Hermes chat) ---- */
   const currentHtml = () => sanitizeHtml(editorRef.current?.innerHTML || '')
@@ -4029,7 +4470,6 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
     highlight: { icon: jsx('mark', { style: { padding: '0 3px', borderRadius: 3 }, children: 'H' }), label: 'Highlight', title: 'Highlight (⇧⌘E)', kbd: '⇧⌘E', disabled: readOnly, act: () => applyFormat(() => toggleHighlight(editorRef.current)) },
     table: { icon: 'table', label: 'Table', title: 'Table (Tab moves between cells)', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); exec('insertHTML', TABLE_HTML) }) },
     attach: { icon: 'file-media', label: 'Attach Image or File…', title: 'Attach Image or File (⌥⇧⌘A) — or paste / drop', kbd: '⌥⇧⌘A', disabled: readOnly || !!meta?.locked, act: () => { if (readOnly) return; rememberRange(); fileRef.current?.click() } },
-    record: { icon: rec ? 'debug-stop' : 'mic', label: rec ? 'Stop Recording' : 'Record Audio', on: !!rec, disabled: readOnly || !!meta?.locked, act: () => { if (rec) recRef.current?.stop(); else startRecording() } },
     pin: { icon: 'pinned', label: meta?.pinned ? 'Unpin Note' : 'Pin Note', on: !!meta?.pinned, disabled: readOnly, act: () => togglePin() },
     lock: { icon: meta?.locked && !sealed ? 'unlock' : 'lock', label: sealed ? 'Unlock Note' : meta?.locked ? 'Remove Lock' : 'Lock Note', on: !!meta?.locked, disabled: !!meta?.deleted_at, act: () => toggleLock() },
     share: { icon: 'export', label: 'Share / Export…', title: 'Share / Export', disabled: readOnly, popup: 'share', act: () => { if (!sealed) togglePopover('share') } },
@@ -4130,7 +4570,7 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
         children: [
           ...group(['format', 'bold', 'italic', 'underline', 'strike']),
           jsx('span', { className: 'hn-sep' }, 'sep'),
-          ...group(['bullets', 'numbers', 'checklist', 'quote', 'highlight', 'table', 'attach', 'record']),
+          ...group(['bullets', 'numbers', 'checklist', 'quote', 'highlight', 'table', 'attach']),
           jsx('input', {
             ref: fileRef,
             type: 'file',
@@ -4142,6 +4582,21 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
           }, 'file'),
           jsx('span', { className: 'hn-spacer' }, 'spacer'),
           ...group(['folder', 'pin', 'lock']),
+          jsx('button', {
+            ref: recBtnRef,
+            type: 'button',
+            className: `hn-tb hn-recbtn${recOpen || recorder.view ? ' is-on' : ''}`,
+            'data-hn-record': '',
+            title: recorder.view ? `${recorder.view.mode.label} in progress — go to its controls` : 'Record — dictate, record audio, or both',
+            'aria-label': 'Record',
+            'aria-haspopup': 'menu',
+            'aria-expanded': recOpen,
+            'aria-pressed': recorder.view ? true : undefined,
+            disabled: !recorder.view && (readOnly || !meta || !!meta.locked),
+            onMouseDown: (e) => e.preventDefault(),
+            onClick: (e) => { e.preventDefault(); if (recorder.view) { closePopovers(); recStopRef.current?.focus() } else togglePopover('record') },
+            children: jsx(Codicon, { name: recorder.view ? 'record' : 'mic' })
+          }, 'record'),
           jsxs('button', {
             type: 'button',
             className: 'hn-tb hn-ask',
@@ -4191,6 +4646,34 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
               ['md', 'Export Markdown (.md)'],
               ['html', 'Export HTML with Images']
             ].map(([k, label]) => jsx('button', { key: k, type: 'button', onClick: () => share(k), children: label }))
+          })
+        : null,
+      recOpen && !recorder.view
+        ? jsxs('div', {
+            ref: popRef,
+            className: 'hn-popover hn-recmenu',
+            role: 'menu',
+            'aria-label': 'Record',
+            onKeyDown: onMenuKeyDown,
+            onMouseDown: (e) => e.preventDefault(),
+            children: [
+              jsx('p', { id: `hn-rec-notice-${noteId}`, className: 'hn-rec-notice', 'data-hn-rec-notice': '', children: `Privacy: Dictate and Record + Transcribe send your speech to the transcription provider set in Hermes Voice settings for the “${readHostProfile() || 'current'}” profile, which may be a cloud service. Discard cannot recall audio already processed. Record Audio saves only to your notebook. Nothing is sent to chat.` }, 'notice'),
+              ...RECORD_MODES.map((m) => {
+                const caps = recordCapabilities()
+                const why = m.stt && !caps.stt ? 'Needs a newer Hermes Desktop' : m.audio && !caps.audio ? 'Audio recording isn’t available here' : ''
+                return jsxs('button', {
+                  type: 'button',
+                  role: 'menuitem',
+                  'aria-label': m.label,
+                  'aria-describedby': `hn-rec-notice-${noteId}`,
+                  'data-hn-rec-mode': m.id,
+                  disabled: !!why || readOnly || !!meta?.locked,
+                  title: why || m.hint,
+                  onClick: () => { setRecOpen(false); recorder.start(m.id) },
+                  children: [m.label, jsx('small', { children: why || m.hint }, 'h')]
+                }, m.id)
+              })
+            ]
           })
         : null,
       moreOpen
@@ -4260,17 +4743,7 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
               jsx('button', { type: 'button', className: 'hn-tb', title: cmds[id].title, 'aria-label': cmds[id].label, onClick: () => cmds[id].act(), children: glyph(cmds[id]) }, id))
           })
         : null,
-      rec
-        ? jsxs('div', {
-            className: 'hn-rec',
-            children: [
-              jsx('span', { className: 'hn-rec-dot' }),
-              jsx('span', { style: { flex: 1, fontVariantNumeric: 'tabular-nums' }, children: `Recording ${formatDuration((Date.now() - rec.startedAt) / 1000)}${recTick < 0 ? '' : ''}` }),
-              jsx(Button, { size: 'sm', variant: 'secondary', onClick: () => recRef.current?.cancel(), children: 'Discard' }),
-              jsx(Button, { size: 'sm', onClick: () => recRef.current?.stop(), children: 'Done' })
-            ]
-          })
-        : null,
+      recorder.view ? jsx(RecordStrip, { rec: recorder, stopRef: recStopRef }, 'rec') : null,
       sealed && !meta?.deleted_at
         ? jsxs('div', {
             className: 'hn-locked',

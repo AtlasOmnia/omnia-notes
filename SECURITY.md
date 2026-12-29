@@ -89,6 +89,7 @@ This is an unpublished beta candidate. No publicly supported versions yet.
 |---|---|---|
 | Assistant reads or searches notes | Note text in the results | Your Hermes AI model provider |
 | Ask AI, Open in new chat | The text you reviewed, placed in a new chat for you to send | Your Hermes AI model provider, after you send it |
+| Dictate, Record + Transcribe | Your speech while recording | The transcription provider in Hermes Voice settings for the current profile; it may be a cloud service |
 | Send checklist to Todoist | The open checklist items | Todoist, using your API token |
 | Send checklist to Apple Reminders | The open checklist items | The `remindctl` command on the Mac host |
 | Link preview | A request to the link you pasted | That website, from the host |
@@ -119,6 +120,9 @@ token is never returned to the assistant, logged, or included in error messages.
 ## Attachments and PDFs
 
 - Attachments are stored as plain files in the notebook folder, up to 25 MB each.
+  That includes audio recordings, which are not encrypted.
+- Record Audio does not send the audio anywhere else. The microphone is released
+  when a recording is stopped or discarded.
 - PDF pages are drawn on the host by Poppler's `pdfinfo` and `pdftoppm` commands,
   if installed. Rendered pages are cached in `cache/pdf` (at most 256 MB) and
   removed with their attachment.

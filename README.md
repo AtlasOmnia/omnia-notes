@@ -44,6 +44,8 @@ In the Notes page of Hermes Desktop:
 - Pin notes, and save filters as smart folders (by tag, checklist, attachment,
   pinned, locked, folder or how recently edited).
 - Attach images and files (up to 25 MB each). PDFs can be read inside the note.
+- Use **Record** to dictate text at the cursor, record audio into the note, or do
+  both at once (see [What needs your permission](#what-needs-your-permission)).
 - Lock a note with a password (see [Locked notes](#locked-notes)).
 - Get your notes back: deleted notes stay in Recently Deleted for 30 days.
 - Open a note in a new chat, or use **Ask AI** to have the assistant summarize,
@@ -278,6 +280,12 @@ and is sent to the AI model your Hermes profile uses, like anything else in the 
   agree. The text is placed in a new chat but not sent; you send it. To use the
   reply, you paste it back. Your note does not change until you choose what to
   do with the reply.
+- **Recording.** Your computer asks before Hermes can use the microphone. **Record
+  Audio** saves only to your notebook. **Dictate** and **Record + Transcribe** also
+  send your speech to the transcription provider set in Hermes Voice settings for
+  the current profile, which may be a cloud service. The Record menu says so before
+  you choose. Discard adds nothing to the note, but it can't recall speech already
+  sent for transcription.
 - **Link previews.** Pasting a bare web URL automatically requests a preview from the host. The website may receive the full path and query. Do not paste private links or sign-in URLs.
 
 ## Optional connections
@@ -286,6 +294,7 @@ Omnia Notes works without any of these.
 
 | Connection | What it adds | What it needs |
 |---|---|---|
+| Dictation | Turn speech into text in a note. | A recent Hermes Desktop that offers dictation to plugins, and a transcription provider in Hermes Voice settings. Without it, Dictate and Record + Transcribe are turned off in the menu; Record Audio still works. |
 | PDF viewer | Read PDF attachments inside the note. | Poppler on the Mac host (`brew install poppler`). Without it, PDFs still attach and can be saved. |
 | Apple Reminders | Send checklist items to Reminders. | macOS host with the `remindctl` command installed. |
 | Todoist | Send checklist items to Todoist. | A Todoist API token in `TODOIST_API_KEY` or `TODOIST_API_TOKEN` for the active profile: in that profile's `.env` file (or a Hermes secret source), or in the environment of a single-profile Hermes. When Hermes serves a request for a profile other than the one it started with, only that profile's own token is used, never the starting profile's. The token is never shown or logged. |
@@ -312,7 +321,12 @@ There is no settings page. Everything you can set:
 - Drag and drop moves one item at a time. Folders can't be deleted by dragging.
 - The PDF viewer shows up to 500 pages. It can't show password-protected or
   damaged PDFs.
-- Attachments are limited to 25 MB each.
+- Attachments are limited to 25 MB each, including recordings. Stop a long
+  recording before it gets that large.
+- Locked notes can't hold recordings or dictation. Switching notes or profiles, or
+  closing the note, ends a recording without saving it. Press Stop first.
+- Recording is tested with a simulated microphone and transcription provider, not
+  with every real device or provider.
 - If two devices edit the same note at the same time, the losing edit is kept as
   a "Conflicted copy" note.
 - All Hermes profiles on one user account share one notebook.
