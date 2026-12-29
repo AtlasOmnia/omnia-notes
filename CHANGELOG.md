@@ -23,6 +23,8 @@ package.
 - Choosing Body, a heading, a list, a quote or a table inside a Monospaced block now leaves the block.
 - A checklist started next to a bulleted list stays separate, and so does a bulleted list started next to a checklist.
 - Todoist: the token is resolved for the active profile only. A request Hermes has bound to a profile uses only that profile's own secrets, never the environment of the process that served it. Multiplexed or secret-scoped requests use Hermes's profile-scoped resolver. If the profile can't be resolved safely, nothing is sent.
+- Needs Hermes 1.0.3 or newer. Older versions now refuse the install with a clear message.
+- Hermes's install scan no longer mistakes the editor's formatting helper for code execution, so the plugin installs from a terminal without a security override.
 
 ### Added
 - User documentation: [README.md](README.md) (install, update, uninstall, data and

@@ -74,21 +74,19 @@ Apple Reminders needs a Mac host. See [Optional connections](#optional-connectio
 
 ## Install
 
-You need a working Hermes installation with Hermes Desktop.
+You need Hermes 1.0.3 or newer, with Hermes Desktop.
 
 Omnia Notes installs as a Hermes plugin named `hermes-notes`. The name is kept so
 that existing notebooks keep working after an upgrade.
 
-**Installation warning:** The tested Hermes version flags this source for review.
-The scanner labels the editor’s local `exec` formatting helper as possible code
-execution. It calls the browser’s `document.execCommand`, not a system shell.
-The plugin also runs optional PDF and Reminders utilities and can contact
-external services. Review [security and data sharing](SECURITY.md) first.
+**Before you install:** The plugin runs optional PDF and Reminders utilities and
+can contact external services. Review [security and data sharing](SECURITY.md)
+first. Hermes scans a plugin before installing it. If Hermes warns about or
+blocks this one, read the reason and don't force the installation.
 
-In an interactive terminal Hermes may offer a confirmation even if its summary
-says “BLOCKED”. Decline if the source or warnings are unfamiliar. Without a
-prompt, stop rather than forcing installation. Desktop and unattended installs
-are not qualified. Only isolated test installations have been exercised.
+**What has been tested:** Installing from a terminal on macOS into a fresh Hermes
+data folder, with Hermes 1.0.3 and 1.1.1, with nobody at the keyboard to answer
+prompts. Installing from inside Hermes Desktop has not been tested.
 
 1. In a terminal (macOS, Linux or Windows PowerShell), run:
 
@@ -96,12 +94,8 @@ are not qualified. Only isolated test installations have been exercised.
    hermes plugins install https://github.com/AtlasOmnia/omnia-notes.git
    ```
 
-   If asked about installing Node dependencies, decline for ordinary use. These
-   dependencies are for development and testing. We tested an interactive local
-   Git install with a prepared dependency cache, not a remote or cold installation.
-
-   Hermes asks whether to enable the plugin. To answer in advance, add `--enable`
-   or `--no-enable`.
+   Hermes may ask whether to enable the plugin. To answer in advance, add
+   `--enable` or `--no-enable`.
 
 2. If you installed it disabled, enable it:
 
