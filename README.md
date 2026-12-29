@@ -7,7 +7,7 @@ write notes for you.
 Omnia Notes keeps your notes in files on the computer that runs Hermes. It does
 not connect to Apple Notes, and it works without any other Omnia plugin.
 
-> **Local beta candidate 0.3.0-beta.1.** Local review build from Atlas Omnia, not yet published. Back up your notes before you upgrade (see
+> **Public beta 0.3.0-beta.1.** This is an early version from Atlas Omnia. Back up your notes before you upgrade (see
 > [Your data and backups](#your-data-and-backups)), and read
 > [Known limits](#known-limits) before you rely on it.
 
@@ -90,14 +90,11 @@ says “BLOCKED”. Decline if the source or warnings are unfamiliar. Without a
 prompt, stop rather than forcing installation. Desktop and unattended installs
 are not qualified. Only isolated test installations have been exercised.
 
-1. After publication, set `NOTES_REPOSITORY` to the reviewed repository URL and run:
+1. In a terminal (macOS, Linux or Windows PowerShell), run:
 
    ```sh
-   hermes plugins install "${NOTES_REPOSITORY:?set the verified repository URL}"
+   hermes plugins install https://github.com/AtlasOmnia/omnia-notes.git
    ```
-
-   In Windows PowerShell, use `hermes plugins install "<repository URL>"` with the
-   same reviewed URL.
 
    If asked about installing Node dependencies, decline for ordinary use. These
    dependencies are for development and testing. We tested an interactive local

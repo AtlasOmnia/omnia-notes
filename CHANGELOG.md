@@ -6,7 +6,7 @@ package.
 
 ## Unreleased
 
-### 0.3.0-beta.1 (local candidate)
+### 0.3.0-beta.1 (public beta)
 - Credit Atlas Omnia and include the Apache-2.0 license for first-party code.
 - Resize and collapse panes, use focus mode, or browse compact and gallery views.
 - Search within a note, preview an AI prompt and review replies before inserting them.

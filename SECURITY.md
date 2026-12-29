@@ -7,10 +7,9 @@ security problem.
 
 Please report security problems privately, not in a public issue.
 
-After publication, use **Security → Report a vulnerability** on the official
-`omnia-notes` GitHub repository. If the option is unavailable, keep details
+Use [**Security → Report a vulnerability**](https://github.com/AtlasOmnia/omnia-notes/security/advisories/new)
+on the official `omnia-notes` GitHub repository. If the option is unavailable, keep details
 private. Do not paste the report into an issue, discussion or pull request.
-Private reporting must be enabled and verified before the first public release.
 
 Include what you did, what happened, and the plugin version (shown in
 `plugin.yaml`). Please use made-up notes in any
@@ -18,7 +17,8 @@ example; don't send your real notes.
 
 ## Supported versions
 
-This is an unpublished beta candidate. No publicly supported versions yet.
+Omnia Notes is in public beta. Security fixes go into the latest version on the
+`main` branch; older versions are not updated.
 
 ## How your notes are stored
 
