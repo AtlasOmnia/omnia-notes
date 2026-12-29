@@ -86,6 +86,18 @@ executable or provision Chromium through Playwright. From the project root run
 `node harness/browser.mjs --check` for interaction tests. See also the
 [disposable installation checks](tests_release/README.md).
 
+Two more browser checks use Hermes Desktop's own compiled styles. Set
+`HERMES_DESKTOP` to the `apps/desktop` folder of a built Hermes checkout, and set
+`NOTES_TEST_DEPS` and `NOTES_CHROME`:
+
+- `DROPDOWN_OUT=<folder> node harness/dropdown-browser.mjs` checks that every menu
+  and dialog is solid, readable and on-screen in every built-in theme.
+- `FULL_OUT=<folder> NOTES_API=<address> node harness/full-browser.mjs` uses the
+  page end to end against the real backend. `FULL_OUT` must contain sample files
+  named `img.png`, `doc.pdf` and `plain.txt`. Start the backend first, from outside
+  the repository, with `harness/live-backend.py <scratch folder> <plugin folder> <port>`.
+  It needs `OMNIA_INBOX_SOURCE` and the Hermes checkout on `PYTHONPATH`, as above.
+
 ## License
 
 First-party contributions are covered by the [Apache License 2.0](LICENSE). Only submit work you have the right to contribute. Identify third-party sources and preserve their notices.

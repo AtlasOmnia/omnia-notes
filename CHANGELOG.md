@@ -12,6 +12,11 @@ package.
 - Search within a note, preview an AI prompt and review replies before inserting them.
 - Guard unsaved drafts and bulk actions. Hide report controls on new standalone notebooks.
 - Keep the editor undimmed while the Ask AI panel is open.
+- Menus, pop-ups and dialogs have solid backgrounds in every theme. Note text no longer shows through them.
+- Right-click menus open at the pointer. In Hermes Desktop they could open off to the side or off-screen.
+- Typing a name for a new folder replaces "New Folder" instead of adding to it. New folders and smart folders open as soon as they are created.
+- Choosing Body, a heading, a list, a quote or a table inside a Monospaced block now leaves the block.
+- A checklist started next to a bulleted list stays separate, and so does a bulleted list started next to a checklist.
 - Todoist: the token is resolved for the active profile only. A request Hermes has bound to a profile uses only that profile's own secrets, never the environment of the process that served it. Multiplexed or secret-scoped requests use Hermes's profile-scoped resolver. If the profile can't be resolved safely, nothing is sent.
 
 ### Added

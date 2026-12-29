@@ -27,7 +27,7 @@ async function load(overrides = {}) {
     PALETTE_AREA: 'palette', ROUTES_AREA: 'routes', SIDEBAR_NAV_AREA: 'nav',
     host: { navigate: () => {}, notify: () => {} }, useQuery: () => ({}), useQueryClient: () => ({})
   }
-  const react = { useCallback: (f) => f, useEffect: () => {}, useMemo: (f) => f(), useRef: (v) => ({ current: v }), useState: (v) => [typeof v === 'function' ? v() : v, () => {}] }
+  const react = { useCallback: (f) => f, useEffect: () => {}, useLayoutEffect: () => {}, useMemo: (f) => f(), useRef: (v) => ({ current: v }), useState: (v) => [typeof v === 'function' ? v() : v, () => {}] }
   const jsxrt = { jsx: (t, p) => ({ t, p }), jsxs: (t, p) => ({ t, p }) }
   Object.assign(sdk, overrides.sdk)
   Object.assign(react, overrides.react)
@@ -220,7 +220,8 @@ async function sidebarHarness({ stored, storageError = false, missingStorage = f
   const ns = await load({
     react: {
       useState: (init) => { const i = cursor++; if (!(i in slots)) slots[i] = typeof init === 'function' ? init() : init; return [slots[i], (v) => { slots[i] = typeof v === 'function' ? v(slots[i]) : v }] },
-      useEffect: (fn) => effects.push(fn)
+      useEffect: (fn) => effects.push(fn),
+      useLayoutEffect: (fn) => effects.push(fn)
     },
     sdk: { useQueryClient: () => ({ invalidateQueries: (v) => calls.push(['invalidate', v]), setQueryData: () => {} }), host: { notify: (v) => messages.push(v) } },
     globals: { ...(missingStorage ? {} : { localStorage: storage }), window: noConfirm ? {} : { confirm: (msg) => { confirmations.push(msg); return true } } }

@@ -30,7 +30,7 @@ import {
   useQueryClient
 } from '@hermes/plugin-sdk'
 import { jsx, jsxs } from 'react/jsx-runtime'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 const ID = 'hermes-notes'
 const ROUTE = '/notes'
@@ -1027,17 +1027,17 @@ const CSS = `
 .hn-sep{width:1px;height:18px;margin:0 6px;background:var(--ui-stroke-secondary)}
 .hn-spacer{flex:1}
 .hn-select{height:26px;border-radius:6px;border:1px solid var(--ui-stroke-secondary);background:transparent;color:inherit;font:inherit;padding:0 4px;max-width:150px}
-.hn-select option{background:var(--ui-bg-secondary,Canvas);color:var(--ui-text-primary,CanvasText)}
+.hn-select option{background:Canvas;color:CanvasText}
 .hn-sort{display:flex;align-items:center;gap:6px;padding:4px 18px;color:var(--ui-text-tertiary);flex:none}
 .hn-sort .hn-select{color:var(--ui-text-primary)}
 .hn-sync{position:sticky;top:0;float:right;font-size:11px;color:var(--ui-text-tertiary);padding:2px 8px;min-height:16px}
 .hn-sync.is-retrying{color:#ff9f0a}
 .hn-sync.is-remote{color:var(--ui-accent)}
-.hn-cmenu{position:fixed;z-index:1000;min-width:190px;max-height:70vh;overflow:auto;padding:4px;border-radius:8px;border:1px solid var(--ui-stroke-secondary);background:var(--popover,var(--ui-bg-secondary));box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:13px}
+.hn-cmenu{position:fixed;right:auto;bottom:auto;margin:0;z-index:1000;min-width:190px;max-height:70vh;overflow:auto;padding:4px;border-radius:8px;border:1px solid var(--ui-stroke-secondary);background:var(--popover,var(--ui-bg-secondary));box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:13px}
 .hn-cmenu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:5px 10px;border:0;border-radius:5px;background:transparent;color:inherit;cursor:default}
 .hn-cmenu button:hover:not(:disabled){background:color-mix(in srgb,var(--ui-accent) 25%,transparent)}
 .hn-cmenu button:disabled{opacity:.45}
-.hn-cmenu button.is-danger{color:#ff453a}
+.hn-cmenu button.is-danger{color:color-mix(in srgb,#ff453a 72%,var(--ui-text-primary,CanvasText))}
 .hn-cmenu hr{border:0;border-top:1px solid var(--ui-stroke-secondary);margin:4px 2px}
 .hn-cmenu .hn-cmenu-label{padding:4px 10px 2px;color:var(--ui-text-tertiary);font-size:11px}
 .hn-popover{position:absolute;top:36px;left:8px;z-index:20;min-width:170px;padding:4px;border-radius:8px;border:1px solid var(--ui-stroke-secondary);background:var(--popover,var(--ui-bg-secondary));box-shadow:0 8px 24px rgba(0,0,0,.25)}
@@ -1225,7 +1225,7 @@ const CSS = `
 .hn-muted{color:var(--ui-text-tertiary);font-size:12px}
 .hn-error-text{color:#ff453a;font-size:12.5px}
 .hn-modal-bg:has(> .hn-modal.hn-ai){background:transparent}
-.hn-modal.hn-ai{background:var(--ui-bg-primary,Canvas);box-shadow:0 6px 24px rgba(0,0,0,.16);width:540px;max-height:calc(100% - 40px);overflow-y:auto}
+.hn-modal.hn-ai{box-shadow:0 6px 24px rgba(0,0,0,.16);width:540px;max-height:calc(100% - 40px);overflow-y:auto}
 .hn-ai-row{display:flex;flex-wrap:wrap;gap:10px}
 .hn-ai-row label{flex:1 1 180px;flex-direction:column;align-items:stretch;gap:4px}
 .hn-ai-row .hn-select{max-width:none}
@@ -1312,6 +1312,12 @@ const CSS = `
 .hn-report-scroll{padding:10px 14px 40px}
 .hn-prov{grid-template-columns:minmax(0,1fr)}
 }
+/* Everything that floats over a note. Hermes defines no --popover and its --ui-bg-* fills are
+   see-through tints, so paint the themed surface over an opaque base. Keep this last. */
+.hn-cmenu,.hn-popover,.hn-float,.hn-find,.hn-modal,.hn-version-banner,.hn-split-btn,.hn-focus-exit,.hn-focus-exit.hn-tb:hover:not(:disabled){background:linear-gradient(var(--ui-bg-elevated,Canvas),var(--ui-bg-elevated,Canvas)) Canvas}
+.hn-cmenu,.hn-popover,.hn-float,.hn-find,.hn-modal,.hn-version-banner{color:var(--ui-text-primary,CanvasText)}
+.hn-popover,.hn-modal{box-sizing:border-box}
+.hn-cmenu .hn-cmenu-label,.hn-more-label,.hn-popover .hn-kbd,.hn-info dt,.hn-find-count{color:var(--ui-text-secondary)}
 `
 
 /** Destructive confirmations fail closed: without a confirmation API nothing is deleted. */
@@ -1381,6 +1387,24 @@ function ContextMenuHost() {
   const [menu, setMenu] = useState(null)
   const ref = useRef(null)
   useEffect(() => { _menuListeners.add(setMenu); return () => _menuListeners.delete(setMenu) }, [])
+  // The page sits in a Hermes pane with `contain: layout` and clipped overflow, which shifts and
+  // cuts off position:fixed children. The top layer escapes both; without it, correct the shift.
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!menu || !el) return
+    if (typeof el.showPopover === 'function') {
+      try { el.setAttribute('popover', 'manual'); if (!el.matches(':popover-open')) el.showPopover() } catch { el.removeAttribute('popover') }
+    }
+    const { width, height } = el.getBoundingClientRect()
+    if (!width) return
+    const left = Math.max(6, Math.min(menu.x, window.innerWidth - width - 6))
+    const top = Math.max(6, Math.min(menu.y, window.innerHeight - height - 6))
+    el.style.left = `${left}px`
+    el.style.top = `${top}px`
+    const at = el.getBoundingClientRect()
+    if (Math.abs(at.left - left) > 1) el.style.left = `${2 * left - at.left}px`
+    if (Math.abs(at.top - top) > 1) el.style.top = `${2 * top - at.top}px`
+  }, [menu])
   useEffect(() => {
     if (!menu) return
     const close = (e) => { if (!ref.current?.contains(e.target)) setMenu(null) }
@@ -1388,13 +1412,6 @@ function ContextMenuHost() {
     window.addEventListener('mousedown', close, true)
     window.addEventListener('keydown', key, true)
     window.addEventListener('blur', () => setMenu(null), { once: true })
-    // Keep it on-screen.
-    const el = ref.current
-    if (el) {
-      const r = el.getBoundingClientRect()
-      if (r.right > window.innerWidth - 6) el.style.left = `${Math.max(6, window.innerWidth - r.width - 6)}px`
-      if (r.bottom > window.innerHeight - 6) el.style.top = `${Math.max(6, window.innerHeight - r.height - 6)}px`
-    }
     return () => { window.removeEventListener('mousedown', close, true); window.removeEventListener('keydown', key, true) }
   }, [menu])
   if (!menu) return null
@@ -1610,6 +1627,7 @@ function FolderRow({ icon, name, count, active, onClick, onRename, onDelete, men
             autoFocus: true,
             value: draft,
             onChange: (e) => setDraft(e.target.value),
+            onFocus: (e) => e.target.select(), // typing replaces "New Folder" instead of adding to it
             onClick: (e) => e.stopPropagation(),
             onBlur: () => finish(draft),
             onKeyDown: (e) => {
@@ -1666,8 +1684,11 @@ function Sidebar({ state, folderId, onSelect, reports = null }) {
     if (!name) return
     try {
       if (id === 'new') {
+        const key = stateKey()
         const folder = await api('/folders', { method: 'POST', body: { name, parent_id: newParent } })
         if (newParent) expand(newParent)
+        // Show it now: selecting a folder the cached state doesn't list yet falls back to All Notes.
+        queryClient.setQueryData(key, (prev) => (prev && !prev.folders.some((f) => f.id === folder.id) ? { ...prev, folders: [...prev.folders, folder] } : prev))
         onSelect(folder.id)
       } else {
         await api(`/folders/${id}`, { method: 'PUT', body: { name } })
@@ -1841,11 +1862,14 @@ function SmartFolderDialog({ initial, folders, tags, onClose }) {
     if (Number(days) > 0) rules.days = Math.floor(Number(days))
     if (inFolder) rules.folders = [inFolder]
     setBusy(true)
+    const key = stateKey()
     try {
       const body = { name: name.trim() || 'Smart Folder', rules }
       const sf = initial.id
         ? await api(`/smart-folders/${initial.id}`, { method: 'PUT', body })
         : await api('/smart-folders', { method: 'POST', body })
+      // Show it now: selecting a smart folder the cached state doesn't list yet falls back to All Notes.
+      queryClient.setQueryData(key, (prev) => (prev ? { ...prev, smart_folders: [...(prev.smart_folders || []).filter((f) => f.id !== sf.id), sf] } : prev))
       queryClient.invalidateQueries({ queryKey: STATE_KEY })
       onClose(sf.id)
     } catch (err) {
@@ -2540,16 +2564,86 @@ function closestList(editor) {
   return null
 }
 
+/** Lift the selected line(s) out of a monospaced block into body text, splitting the block around
+ *  them. Chrome's formatBlock and list commands nest inside <pre> instead, which traps everything
+ *  typed afterwards in the block. Returns whether anything moved. */
+export function leavePre(editor) {
+  const sel = window.getSelection()
+  if (!editor || !sel || !sel.rangeCount) return false
+  const range = sel.getRangeAt(0)
+  const start = range.startContainer
+  const pre = (start.nodeType === 1 ? start : start.parentElement)?.closest('pre')
+  if (!pre || !editor.contains(pre) || !pre.contains(range.endContainer)) return false
+  const doc = pre.ownerDocument
+  const from = doc.createElement('i'), to = doc.createElement('i') // caret markers, removed below
+  const end = range.cloneRange()
+  end.collapse(false); end.insertNode(to)
+  range.collapse(true); range.insertNode(from)
+  for (const n of [...pre.childNodes]) { // one line break per <br>, never inside a text node
+    if (n.nodeType !== 3 || !n.nodeValue.includes('\n')) continue
+    n.replaceWith(...n.nodeValue.split('\n').flatMap((t, i) => [...(i ? [doc.createElement('br')] : []), ...(t ? [doc.createTextNode(t)] : [])]))
+  }
+  const kids = [...pre.childNodes]
+  const isBreak = (n) => n.nodeName === 'BR'
+  const isBlock = (n) => /^(P|DIV|UL|OL|TABLE|H[1-3]|BLOCKQUOTE)$/.test(n.nodeName)
+  let a = kids.findIndex((n) => n.contains(from)), b = kids.findIndex((n) => n.contains(to))
+  while (a > 0 && !isBlock(kids[a]) && !isBreak(kids[a - 1]) && !isBlock(kids[a - 1])) a--
+  while (b < kids.length - 1 && !isBlock(kids[b]) && !isBreak(kids[b + 1]) && !isBlock(kids[b + 1])) b++
+  const before = kids.slice(0, a), lines = kids.slice(a, b + 1), after = kids.slice(b + 1)
+  if (before.length && isBreak(before.at(-1))) before.pop().remove()
+  if (after.length && isBreak(after[0])) after.shift().remove()
+  const moved = []
+  let line = null
+  for (const n of lines) {
+    if (isBlock(n)) { moved.push(n); line = null; continue }
+    if (!line) { line = doc.createElement('p'); moved.push(line) }
+    if (isBreak(n)) { if (!line.textContent && !line.querySelector('img')) line.append(n); else n.remove(); line = null } else line.append(n)
+  }
+  const rest = after.length ? pre.cloneNode(false) : null
+  if (rest) rest.append(...after)
+  pre.after(...moved, ...(rest ? [rest] : []))
+  if (!before.length) pre.remove()
+  const caret = doc.createRange()
+  for (const m of [from, to]) { const box = m.parentElement; if (!box.textContent && !box.querySelector('br,img')) box.append(doc.createElement('br')) }
+  caret.setStartBefore(from); caret.setEndAfter(to)
+  sel.removeAllRanges(); sel.addRange(caret)
+  from.remove(); to.remove()
+  return true
+}
+
+/** Start a bulleted list or checklist. Chrome joins a new list onto a list right above or below it,
+ *  which turned bullets into checkboxes (and the reverse); split the two kinds apart again. */
+function startList(editor, checklist) {
+  const old = new Set(editor.querySelectorAll('li'))
+  exec('insertUnorderedList')
+  const ul = closestList(editor)
+  if (!ul) return null
+  const items = [...ul.children]
+  const mine = items.filter((li) => !old.has(li))
+  const other = items.filter((li) => old.has(li) && li.hasAttribute('data-checked') !== checklist)
+  if (!mine.length || !other.length) return ul
+  const sel = window.getSelection()
+  const at = [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset]
+  const tail = items.slice(items.indexOf(mine.at(-1)) + 1)
+  const fresh = document.createElement('ul')
+  fresh.append(...mine)
+  ul.className = checklist ? '' : 'hn-checklist'
+  const rest = tail.length ? ul.cloneNode(false) : null
+  if (rest) rest.append(...tail)
+  ul.after(fresh, ...(rest ? [rest] : []))
+  if (!ul.children.length) ul.remove()
+  sel.setBaseAndExtent(...at)
+  return fresh
+}
+
 export function toggleChecklist(editor) {
+  leavePre(editor)
   let ul = closestList(editor)
   if (ul && ul.classList.contains('hn-checklist')) {
     exec('insertUnorderedList') // unwrap back to body text
     return
   }
-  if (!ul) {
-    exec('insertUnorderedList')
-    ul = closestList(editor)
-  }
+  if (!ul) ul = startList(editor, true)
   if (ul) {
     ul.className = 'hn-checklist'
     for (const li of ul.querySelectorAll(':scope > li')) {
@@ -3395,6 +3489,7 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
     setFormatOpen(false)
     if (readOnly) return
     restoreSelection()
+    if (block !== 'pre') leavePre(editorRef.current)
     exec('formatBlock', block)
     markDirty()
   }
@@ -3927,12 +4022,12 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
     italic: { icon: 'italic', label: 'Italic', title: 'Italic (⌘I)', kbd: '⌘I', disabled: readOnly, act: () => applyFormat(() => exec('italic')) },
     underline: { icon: jsx('span', { style: { textDecoration: 'underline' }, children: 'U' }), label: 'Underline', title: 'Underline (⌘U)', kbd: '⌘U', disabled: readOnly, act: () => applyFormat(() => exec('underline')) },
     strike: { icon: jsx('span', { style: { textDecoration: 'line-through' }, children: 'S' }), label: 'Strikethrough', title: 'Strikethrough', disabled: readOnly, act: () => applyFormat(() => exec('strikeThrough')) },
-    bullets: { icon: 'list-unordered', label: 'Bulleted List', title: 'Bulleted List', disabled: readOnly, act: () => applyFormat(() => exec('insertUnorderedList')) },
-    numbers: { icon: 'list-ordered', label: 'Numbered List', title: 'Numbered List', disabled: readOnly, act: () => applyFormat(() => exec('insertOrderedList')) },
+    bullets: { icon: 'list-unordered', label: 'Bulleted List', title: 'Bulleted List', disabled: readOnly, act: () => applyFormat(() => { const el = editorRef.current; leavePre(el); if (closestList(el)) exec('insertUnorderedList'); else startList(el, false) }) },
+    numbers: { icon: 'list-ordered', label: 'Numbered List', title: 'Numbered List', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); exec('insertOrderedList') }) },
     checklist: { icon: 'checklist', label: 'Checklist', title: 'Checklist (⇧⌘L)', kbd: '⇧⌘L', disabled: readOnly, act: () => applyFormat(() => toggleChecklist(editorRef.current)) },
-    quote: { icon: 'quote', label: 'Block Quote', title: 'Block Quote', disabled: readOnly, act: () => applyFormat(() => exec('formatBlock', 'blockquote')) },
+    quote: { icon: 'quote', label: 'Block Quote', title: 'Block Quote', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); exec('formatBlock', 'blockquote') }) },
     highlight: { icon: jsx('mark', { style: { padding: '0 3px', borderRadius: 3 }, children: 'H' }), label: 'Highlight', title: 'Highlight (⇧⌘E)', kbd: '⇧⌘E', disabled: readOnly, act: () => applyFormat(() => toggleHighlight(editorRef.current)) },
-    table: { icon: 'table', label: 'Table', title: 'Table (Tab moves between cells)', disabled: readOnly, act: () => applyFormat(() => exec('insertHTML', TABLE_HTML)) },
+    table: { icon: 'table', label: 'Table', title: 'Table (Tab moves between cells)', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); exec('insertHTML', TABLE_HTML) }) },
     attach: { icon: 'file-media', label: 'Attach Image or File…', title: 'Attach Image or File (⌥⇧⌘A) — or paste / drop', kbd: '⌥⇧⌘A', disabled: readOnly || !!meta?.locked, act: () => { if (readOnly) return; rememberRange(); fileRef.current?.click() } },
     record: { icon: rec ? 'debug-stop' : 'mic', label: rec ? 'Stop Recording' : 'Record Audio', on: !!rec, disabled: readOnly || !!meta?.locked, act: () => { if (rec) recRef.current?.stop(); else startRecording() } },
     pin: { icon: 'pinned', label: meta?.pinned ? 'Unpin Note' : 'Pin Note', on: !!meta?.pinned, disabled: readOnly, act: () => togglePin() },
