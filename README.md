@@ -1,4 +1,4 @@
-# Omnia Notes
+# Omnia Notes by Atlas Omnia
 
 A notebook for Hermes Desktop. It has folders, pinned notes, checklists, tags and a
 Recently Deleted folder, and gives your Hermes assistant tools to find, read and
