@@ -542,7 +542,10 @@ export function pdfViewHeight(saved, info, cssWidth) {
 
 export function pdfErrorText(err) {
   const msg = String(err?.message || err || '')
-  if (/poppler/i.test(msg)) return 'Inline preview needs poppler on the Mac (brew install poppler).'
+  if (/poppler/i.test(msg)) { // the backend names the right command for its own system
+    const hint = /poppler[^(]*\(([^)"]+)\)/i.exec(msg)
+    return `Inline preview needs poppler on the computer running Hermes${hint ? ` (${hint[1]})` : ''}.`
+  }
   if (/password|damaged|couldn.t read/i.test(msg)) return 'This PDF can’t be previewed (it may be password-protected).'
   return 'Preview unavailable.'
 }
@@ -813,7 +816,27 @@ export function conflictCopyHtml(html, deviceLabel) {
 }
 
 const _storage = () => { try { return typeof localStorage !== 'undefined' ? localStorage : null } catch { return null } }
-const _device = () => (typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '') ? 'Windows' : 'Mac')
+/** The computer this page runs on: 'Mac', 'Windows' or 'Linux'. */
+export function deviceName(userAgent) {
+  const ua = userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '')
+  return /Windows|Win32/i.test(ua || '') ? 'Windows' : /Linux|X11|CrOS/i.test(ua || '') ? 'Linux' : 'Mac'
+}
+const _device = () => deviceName()
+
+/** Where to allow the microphone on this computer. */
+export function micHelp(device = _device()) {
+  if (device === 'Windows') return 'Check Settings › Privacy & security › Microphone, and allow desktop apps.'
+  if (device === 'Linux') return 'Check that an input device is selected in your sound settings.'
+  return 'Check System Settings › Privacy › Microphone for Hermes.'
+}
+
+/** A Mac shortcut label ('⇧⌘L') as this computer writes it ('Ctrl+Shift+L' on Windows and Linux). */
+export function keyLabel(mac, device = _device()) {
+  if (device === 'Mac') return mac
+  const [, mods, key] = /^([⌥⇧⌘]*)(.+)$/u.exec(mac)
+  const names = [['⌘', 'Ctrl'], ['⌥', 'Alt'], ['⇧', 'Shift']].filter(([m]) => mods.includes(m)).map(([, n]) => n)
+  return [...names, { '↩': 'Enter', '−': '-' }[key] || key].join('+')
+}
 
 export function summarizeNote(note) {
   const lines = htmlToLines(note.html)
@@ -2432,7 +2455,7 @@ function NoteList({ profileScope = null, state, folderId, noteId, onSelectNote, 
             className: 'hn-tb hn-new-note',
             type: 'button',
             'aria-label': 'New Note',
-            title: newBlocked || `New Note (${_device() === 'Windows' ? 'Ctrl+N' : '⌘N'})`,
+            title: newBlocked || `New Note (${keyLabel('⌘N')})`,
             disabled: !!newBlocked,
             onClick: onNewNote,
             children: [jsx(Codicon, { name: 'new-file' }), jsx('span', { className: 'hn-new-label', 'aria-hidden': true, children: 'New Note' })]
@@ -2455,7 +2478,7 @@ function NoteList({ profileScope = null, state, folderId, noteId, onSelectNote, 
             })
           : null,
         canSelect && (eligibleIds.length || selecting)
-          ? jsx('button', { type: 'button', className: 'hn-tb', 'aria-pressed': selecting, title: 'Select notes to move or delete (⌘/Ctrl-click and Shift-click also select)', onClick: () => (selecting ? clearSelection() : setSelectMode(true)), children: 'Select' })
+          ? jsx('button', { type: 'button', className: 'hn-tb', 'aria-pressed': selecting, title: `Select notes to move or delete (${_device() === 'Mac' ? '⌘' : 'Ctrl'}-click and Shift-click also select)`, onClick: () => (selecting ? clearSelection() : setSelectMode(true)), children: 'Select' })
           : null
       ] }),
       !browsing ? jsxs('div', { className: 'hn-sort', children: [
@@ -3459,7 +3482,7 @@ function useNoteRecorder({ noteId, editorRef, rangeRef, rememberRange, markDirty
       if (sRef.current !== s || s.cancelled) return
       s.audioFailed = true
       s.recorder = null
-      const msg = `Microphone unavailable: ${err?.message || err}. Check System Settings › Privacy › Microphone for Hermes.`
+      const msg = `Microphone unavailable: ${err?.message || err}. ${micHelp()}`
       if (s.mode.stt && s.stt.phase !== 'off') { host.notify({ kind: 'warning', message: `${msg} Transcription continues without an audio file.` }); rerender(); finishIfDone(s) }
       else { host.notify({ kind: 'error', message: msg }); s.cancelled = true; if (s.stt.phase !== 'off') stopStt(s); end(s) }
       return
@@ -4129,7 +4152,8 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
     if (!mod) return
     if (!e.shiftKey && !e.altKey && (e.code === 'KeyF' || k === 'f')) { e.preventDefault(); e.stopPropagation(); openFind(); return }
     if (!e.shiftKey && !e.altKey && (e.code === 'KeyS' || k === 's')) { e.preventDefault(); saveNow(); return }
-    if (e.altKey && !e.shiftKey) {
+    // AltGr (typing } or \ on many keyboards) can report itself as Ctrl+Alt.
+    if (e.altKey && !e.shiftKey && !e.getModifierState?.('AltGraph')) {
       const d = { Equal: 1, NumpadAdd: 1, Minus: -1, NumpadSubtract: -1, Digit0: 0, Numpad0: 0 }[e.code]
       if (d !== undefined) { e.preventDefault(); stepSize(d) }
     }
@@ -4459,17 +4483,17 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
 
   const cmds = {
     format: { icon: jsx('span', { style: { fontWeight: 600 }, children: 'Aa' }), label: 'Paragraph Style…', title: 'Format', disabled: readOnly, popup: 'format', act: () => togglePopover('format') },
-    bold: { icon: 'bold', label: 'Bold', title: 'Bold (⌘B)', kbd: '⌘B', disabled: readOnly, act: () => applyFormat(() => exec('bold')) },
-    italic: { icon: 'italic', label: 'Italic', title: 'Italic (⌘I)', kbd: '⌘I', disabled: readOnly, act: () => applyFormat(() => exec('italic')) },
-    underline: { icon: jsx('span', { style: { textDecoration: 'underline' }, children: 'U' }), label: 'Underline', title: 'Underline (⌘U)', kbd: '⌘U', disabled: readOnly, act: () => applyFormat(() => exec('underline')) },
+    bold: { icon: 'bold', label: 'Bold', title: `Bold (${keyLabel('⌘B')})`, kbd: keyLabel('⌘B'), disabled: readOnly, act: () => applyFormat(() => exec('bold')) },
+    italic: { icon: 'italic', label: 'Italic', title: `Italic (${keyLabel('⌘I')})`, kbd: keyLabel('⌘I'), disabled: readOnly, act: () => applyFormat(() => exec('italic')) },
+    underline: { icon: jsx('span', { style: { textDecoration: 'underline' }, children: 'U' }), label: 'Underline', title: `Underline (${keyLabel('⌘U')})`, kbd: keyLabel('⌘U'), disabled: readOnly, act: () => applyFormat(() => exec('underline')) },
     strike: { icon: jsx('span', { style: { textDecoration: 'line-through' }, children: 'S' }), label: 'Strikethrough', title: 'Strikethrough', disabled: readOnly, act: () => applyFormat(() => exec('strikeThrough')) },
     bullets: { icon: 'list-unordered', label: 'Bulleted List', title: 'Bulleted List', disabled: readOnly, act: () => applyFormat(() => { const el = editorRef.current; leavePre(el); if (closestList(el)) exec('insertUnorderedList'); else startList(el, false) }) },
     numbers: { icon: 'list-ordered', label: 'Numbered List', title: 'Numbered List', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); exec('insertOrderedList') }) },
-    checklist: { icon: 'checklist', label: 'Checklist', title: 'Checklist (⇧⌘L)', kbd: '⇧⌘L', disabled: readOnly, act: () => applyFormat(() => toggleChecklist(editorRef.current)) },
+    checklist: { icon: 'checklist', label: 'Checklist', title: `Checklist (${keyLabel('⇧⌘L')})`, kbd: keyLabel('⇧⌘L'), disabled: readOnly, act: () => applyFormat(() => toggleChecklist(editorRef.current)) },
     quote: { icon: 'quote', label: 'Block Quote', title: 'Block Quote', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); exec('formatBlock', 'blockquote') }) },
-    highlight: { icon: jsx('mark', { style: { padding: '0 3px', borderRadius: 3 }, children: 'H' }), label: 'Highlight', title: 'Highlight (⇧⌘E)', kbd: '⇧⌘E', disabled: readOnly, act: () => applyFormat(() => toggleHighlight(editorRef.current)) },
+    highlight: { icon: jsx('mark', { style: { padding: '0 3px', borderRadius: 3 }, children: 'H' }), label: 'Highlight', title: `Highlight (${keyLabel('⇧⌘E')})`, kbd: keyLabel('⇧⌘E'), disabled: readOnly, act: () => applyFormat(() => toggleHighlight(editorRef.current)) },
     table: { icon: 'table', label: 'Table', title: 'Table (Tab moves between cells)', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); exec('insertHTML', TABLE_HTML) }) },
-    attach: { icon: 'file-media', label: 'Attach Image or File…', title: 'Attach Image or File (⌥⇧⌘A) — or paste / drop', kbd: '⌥⇧⌘A', disabled: readOnly || !!meta?.locked, act: () => { if (readOnly) return; rememberRange(); fileRef.current?.click() } },
+    attach: { icon: 'file-media', label: 'Attach Image or File…', title: `Attach Image or File (${keyLabel('⌥⇧⌘A')}) — or paste / drop`, kbd: keyLabel('⌥⇧⌘A'), disabled: readOnly || !!meta?.locked, act: () => { if (readOnly) return; rememberRange(); fileRef.current?.click() } },
     pin: { icon: 'pinned', label: meta?.pinned ? 'Unpin Note' : 'Pin Note', on: !!meta?.pinned, disabled: readOnly, act: () => togglePin() },
     lock: { icon: meta?.locked && !sealed ? 'unlock' : 'lock', label: sealed ? 'Unlock Note' : meta?.locked ? 'Remove Lock' : 'Lock Note', on: !!meta?.locked, disabled: !!meta?.deleted_at, act: () => toggleLock() },
     share: { icon: 'export', label: 'Share / Export…', title: 'Share / Export', disabled: readOnly, popup: 'share', act: () => { if (!sealed) togglePopover('share') } },
@@ -4688,13 +4712,13 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
                 ? jsxs('div', { children: [jsx('div', { className: 'hn-more-label', children: 'Move to folder' }), folderSelect(true)] }, 'folder')
                 : menuItem(id))),
               layout.overflow.length ? jsx('hr', {}, 'hr0') : null,
-              jsxs('button', { type: 'button', 'aria-label': 'Find in Note…', disabled: sealed, onClick: () => { setMoreOpen(false); openFind() }, children: ['Find in Note…', jsx('span', { className: 'hn-kbd', children: '⌘F' }, 'k')] }, 'find'),
+              jsxs('button', { type: 'button', 'aria-label': 'Find in Note…', disabled: sealed, onClick: () => { setMoreOpen(false); openFind() }, children: ['Find in Note…', jsx('span', { className: 'hn-kbd', children: keyLabel('⌘F') }, 'k')] }, 'find'),
               jsx('button', { type: 'button', 'aria-label': 'Note Info…', disabled: !meta, onClick: () => togglePopover('info'), children: 'Note Info…' }, 'info'),
               jsx('hr', {}, 'hr1'),
               ...seg('Text size', [
-                segBtn('smaller', 'Smaller text', undefined, () => stepSize(-1), { title: 'Smaller text (⌥⌘−)', disabled: view.size === TEXT_SIZES[0], children: 'A−' }),
+                segBtn('smaller', 'Smaller text', undefined, () => stepSize(-1), { title: `Smaller text (${keyLabel('⌥⌘−')})`, disabled: view.size === TEXT_SIZES[0], children: 'A−' }),
                 jsx('span', { className: 'hn-seg-value', 'aria-live': 'polite', children: TEXT_SIZE_LABEL[view.size] }, 'v'),
-                segBtn('larger', 'Larger text', undefined, () => stepSize(1), { title: 'Larger text (⌥⌘=) · ⌥⌘0 resets', disabled: view.size === TEXT_SIZES[TEXT_SIZES.length - 1], children: 'A+' })
+                segBtn('larger', 'Larger text', undefined, () => stepSize(1), { title: `Larger text (${keyLabel('⌥⌘=')}) · ${keyLabel('⌥⌘0')} resets`, disabled: view.size === TEXT_SIZES[TEXT_SIZES.length - 1], children: 'A+' })
               ]),
               ...seg('Line spacing', SPACINGS.map(([k, label]) => segBtn(k, label, view.spacing === k, () => setView({ spacing: k })))),
               ...seg('Width', [
@@ -4726,8 +4750,8 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
                 }
               }, 'q'),
               jsx('span', { className: 'hn-find-count', 'aria-live': 'polite', children: !find.q.trim() ? '' : findCount ? `${Math.min(find.i, findCount - 1) + 1} of ${findCount}` : 'No matches' }, 'n'),
-              jsx('button', { type: 'button', className: 'hn-tb', title: 'Previous match (⇧↩)', 'aria-label': 'Previous match', disabled: !findCount, onClick: () => stepFind(-1), children: jsx(Codicon, { name: 'chevron-up' }) }, 'prev'),
-              jsx('button', { type: 'button', className: 'hn-tb', title: 'Next match (↩)', 'aria-label': 'Next match', disabled: !findCount, onClick: () => stepFind(1), children: jsx(Codicon, { name: 'chevron-down' }) }, 'next'),
+              jsx('button', { type: 'button', className: 'hn-tb', title: `Previous match (${keyLabel('⇧↩')})`, 'aria-label': 'Previous match', disabled: !findCount, onClick: () => stepFind(-1), children: jsx(Codicon, { name: 'chevron-up' }) }, 'prev'),
+              jsx('button', { type: 'button', className: 'hn-tb', title: `Next match (${keyLabel('↩')})`, 'aria-label': 'Next match', disabled: !findCount, onClick: () => stepFind(1), children: jsx(Codicon, { name: 'chevron-down' }) }, 'next'),
               jsx('button', { type: 'button', className: 'hn-tb', title: 'Close (Esc)', 'aria-label': 'Close find', onClick: closeFind, children: jsx(Codicon, { name: 'close' }) }, 'close')
             ]
           })
@@ -5992,7 +6016,7 @@ export function capPaneWidth(kind, value, pageWidth = 0) {
   return pageWidth > 0 ? Math.max(lim.min, Math.min(w, Math.floor(pageWidth * lim.cap))) : w
 }
 
-/** Root-owned shortcut for a keydown: 'folders' (⌘\), 'focus' (⇧⌘\), 'search' (⇧⌘F) or null. Ctrl on Windows. */
+/** Root-owned shortcut for a keydown: 'folders' (⌘\), 'focus' (⇧⌘\), 'search' (⇧⌘F) or null. Ctrl on Windows and Linux. */
 export function layoutShortcut(e) {
   if (!e || !(e.metaKey || e.ctrlKey) || e.altKey) return null
   const key = typeof e.key === 'string' ? e.key : ''
@@ -6376,7 +6400,7 @@ function NotesPage() {
         className: 'hn-split-btn',
         'aria-label': foldersCollapsed ? 'Show folders' : 'Hide folders',
         'aria-expanded': !foldersCollapsed,
-        title: `${foldersCollapsed ? 'Show' : 'Hide'} folders (⌘\\)`,
+        title: `${foldersCollapsed ? 'Show' : 'Hide'} folders (${keyLabel('⌘\\')})`,
         onClick: () => setFolders(!foldersCollapsed),
         children: jsx(Codicon, { name: foldersCollapsed ? 'chevron-right' : 'chevron-left', size: 12 })
       })),
@@ -6384,14 +6408,14 @@ function NotesPage() {
         type: 'button',
         className: 'hn-split-btn',
         'aria-label': 'Focus on note',
-        title: 'Focus on note, hiding folders and list (⇧⌘\\, or double-click a row)',
+        title: `Focus on note, hiding folders and list (${keyLabel('⇧⌘\\')}, or double-click a row)`,
         onClick: (e) => enterFocus(e.currentTarget),
         children: jsx(Codicon, { name: 'screen-full', size: 12 })
       }) : null),
       focusOn ? jsxs('button', {
         type: 'button',
         className: 'hn-tb hn-focus-exit',
-        title: 'Exit focus mode (Esc or ⇧⌘\\)',
+        title: `Exit focus mode (Esc or ${keyLabel('⇧⌘\\')})`,
         onClick: () => setFocusMode(false),
         children: [jsx(Codicon, { name: 'screen-normal', size: 14 }), 'Exit Focus']
       }) : null

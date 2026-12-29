@@ -4,7 +4,8 @@ No web-framework imports: errors are raised as :class:`NotesError` (an HTTP-ish
 status + detail) and the dashboard router translates them. The dashboard
 (``dashboard/plugin_api.py``) and the agent tools (``tools.py``) normally run in
 *different processes*, so every read-modify-write runs under :func:`locked`,
-which pairs a process-local RLock with an ``fcntl.flock`` on ``<store>/.lock``.
+which pairs a process-local RLock with an OS file lock on ``<store>/.lock``
+(``flock`` on macOS and Linux, ``msvcrt.locking`` on Windows).
 
 Model (mirrors Apple Notes):
   * folders.json  — user folders: [{id, name, created_at, parent_id}]. parent_id
@@ -26,8 +27,6 @@ Model (mirrors Apple Notes):
 from __future__ import annotations
 
 import contextlib
-import errno
-import fcntl
 import json
 import os
 import re
@@ -37,7 +36,13 @@ import time
 import uuid
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
 
 DEFAULT_FOLDER_ID = "notes"
 DEFAULT_FOLDER_NAME = "Notes"
@@ -50,6 +55,8 @@ MAX_FOLDER_DEPTH = 5
 SNIPPET_CHARS = 160
 HISTORY_KEEP = 20
 LOCK_TIMEOUT_S = 10.0
+WINDOWS = os.name == "nt"
+WINDOWS_RETRY_S = 3.0
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _ATT_REF_RE = re.compile(r'data-hn-att="([A-Za-z0-9_-]{1,64})"')
 _IMG_TAG_RE = re.compile(r'<img\b[^>]*data-hn-att="([A-Za-z0-9_-]{1,64})"', re.I)
@@ -76,6 +83,76 @@ def store_dir() -> Path:
     return base
 
 
+def try_lock_fd(fd: int) -> bool:
+    """Take the exclusive cross-process lock on an open file, or return False if it is held."""
+    try:
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            os.lseek(fd, 0, os.SEEK_SET)  # msvcrt locks from the current position
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    except (BlockingIOError, PermissionError):
+        return False
+    return True
+
+
+def lock_fd(fd: int) -> None:
+    """Like :func:`try_lock_fd`, but wait for the lock."""
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return
+    while not try_lock_fd(fd):
+        time.sleep(0.02)
+
+
+def unlock_fd(fd: int) -> None:
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    else:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
+def patiently(action: Callable[[], Any]) -> Any:
+    """Run a file operation. Windows refuses to open, replace or delete a file that another program
+    (antivirus, OneDrive, a PDF render) has open, usually for a moment: retry briefly there."""
+    deadline = time.monotonic() + WINDOWS_RETRY_S
+    while True:
+        try:
+            return action()
+        except PermissionError:
+            if not WINDOWS or time.monotonic() > deadline:
+                raise
+            time.sleep(0.05)
+
+
+def replace_file(src: Any, dst: Any) -> None:
+    patiently(lambda: os.replace(src, dst))
+
+
+def remove_file(path: Path) -> None:
+    """Delete a file; a missing one is fine."""
+    patiently(lambda: path.unlink(missing_ok=True))
+
+
+def read_json(path: Path) -> Any:
+    """Parsed JSON, or None when the file is missing or not JSON.
+
+    A file that exists but can't be read raises instead: treating it as empty would let the next
+    save overwrite the folder list or the notes-lock settings.
+    """
+    try:
+        raw = patiently(path.read_bytes)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise NotesError(503, "a notes file can't be read right now; try again") from exc
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return None
+
+
 _tlock = threading.RLock()
 _flock_state = {"depth": 0, "fd": None}
 
@@ -89,13 +166,15 @@ def locked() -> Iterator[None]:
             deadline = time.monotonic() + LOCK_TIMEOUT_S
             while True:
                 try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
+                    if try_lock_fd(fd):
+                        break
                 except OSError as exc:
-                    if exc.errno not in (errno.EAGAIN, errno.EACCES) or time.monotonic() > deadline:
-                        os.close(fd)
-                        raise NotesError(503, "notes store is busy; try again") from exc
-                    time.sleep(0.02)
+                    os.close(fd)
+                    raise NotesError(503, "notes store is busy; try again") from exc
+                if time.monotonic() > deadline:
+                    os.close(fd)
+                    raise NotesError(503, "notes store is busy; try again")
+                time.sleep(0.02)
             _flock_state["fd"] = fd
         _flock_state["depth"] += 1
         try:
@@ -105,7 +184,7 @@ def locked() -> Iterator[None]:
             if _flock_state["depth"] == 0:
                 fd, _flock_state["fd"] = _flock_state["fd"], None
                 try:
-                    fcntl.flock(fd, fcntl.LOCK_UN)
+                    unlock_fd(fd)
                 finally:
                     os.close(fd)
 
@@ -118,7 +197,7 @@ def atomic_write(path: Path, data: Any) -> None:
             json.dump(data, fh, ensure_ascii=False)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -142,10 +221,7 @@ def note_path(note_id: str) -> Path:
 
 
 def load_folders() -> list[dict]:
-    try:
-        data = json.loads((store_dir() / "folders.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    data = read_json(store_dir() / "folders.json")
     if not isinstance(data, list):
         return []
     return [f for f in data if isinstance(f, dict) and _ID_RE.match(str(f.get("id", ""))) and f.get("id") != DEFAULT_FOLDER_ID]
@@ -156,10 +232,7 @@ def save_folders(folders: list[dict]) -> None:
 
 
 def load_note(note_id: str) -> dict | None:
-    try:
-        data = json.loads(note_path(note_id).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    data = read_json(note_path(note_id))
     return data if isinstance(data, dict) else None
 
 
@@ -173,8 +246,8 @@ def all_notes() -> list[dict]:
         if path.name.startswith(".tmp-"):
             continue
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            data = read_json(path)
+        except NotesError:
             continue
         if isinstance(data, dict) and _ID_RE.match(str(data.get("id", ""))):
             notes.append(data)
@@ -188,10 +261,7 @@ def att_dir() -> Path:
 
 
 def load_att(att_id: str) -> dict | None:
-    try:
-        data = json.loads((att_dir() / f"{check_id(att_id)}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    data = read_json(att_dir() / f"{check_id(att_id)}.json")
     return data if isinstance(data, dict) else None
 
 
@@ -201,8 +271,8 @@ def all_atts() -> list[dict]:
         if path.name.startswith(".tmp-"):
             continue
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            data = read_json(path)
+        except NotesError:
             continue
         if isinstance(data, dict) and _ID_RE.match(str(data.get("id", ""))):
             out.append(data)
@@ -215,11 +285,10 @@ def pdf_cache_dir() -> Path:
 
 
 def remove_att(att_id: str) -> None:
-    for suffix in (".json", ".bin"):
-        try:
-            (att_dir() / f"{att_id}{suffix}").unlink()
-        except OSError:
-            pass
+    # Data first: if it can't be deleted yet, the metadata stays so a later sweep retries.
+    with contextlib.suppress(OSError):
+        remove_file(att_dir() / f"{att_id}.bin")
+        remove_file(att_dir() / f"{att_id}.json")
     for page in pdf_cache_dir().glob(f"{check_id(att_id)}-p*-w*.png"):
         try:
             page.unlink()
@@ -233,14 +302,14 @@ def _history_dir(note_id: str) -> Path:
 
 def remove_note_files(note_id: str) -> None:
     """Permanently remove a note, its history and every attachment it owns."""
-    note_path(note_id).unlink(missing_ok=True)
+    remove_file(note_path(note_id))
     for att in all_atts():
         if att.get("note_id") == note_id:
             remove_att(att["id"])
     hdir = _history_dir(note_id)
     if hdir.is_dir():
         for p in hdir.glob("*"):
-            p.unlink(missing_ok=True)
+            remove_file(p)
         with contextlib.suppress(OSError):
             hdir.rmdir()
 
@@ -583,7 +652,7 @@ def snapshot(note: dict) -> None:
     atomic_write(hdir / f"{int(note.get('rev', 0))}.json", {**note, "snapshot_at": now()})
     snaps = sorted((p for p in hdir.glob("*.json") if p.stem.isdigit()), key=lambda p: int(p.stem))
     for old in snaps[:-HISTORY_KEEP]:
-        old.unlink(missing_ok=True)
+        remove_file(old)
 
 
 def history(note_id: str) -> list[dict]:

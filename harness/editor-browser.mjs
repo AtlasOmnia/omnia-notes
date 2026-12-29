@@ -96,7 +96,7 @@ try {
   await expect(page.locator('.hn-float')).toBeVisible()
   const floatBox = await page.locator('.hn-float').boundingBox(), colBox = await page.locator('.hn-detail').boundingBox()
   assert.ok(floatBox.x >= colBox.x && floatBox.x + floatBox.width <= colBox.x + colBox.width + 0.5, 'floating bar inside the editor column')
-  await page.getByRole('button', { name: 'Bold (⌘B)', exact: true }).focus()
+  await page.getByRole('button', { name: /^Bold \(/ }).focus()
   await page.keyboard.press('Enter')
   assert.match(await editor.innerHTML(), /<b>Editor<\/b>/)
   check('floating bar appears for a real selection inside the column; keyboard Enter on Bold formats the remembered selection')

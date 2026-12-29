@@ -205,7 +205,7 @@ class RemindersTest(unittest.TestCase):
             os.environ.pop("TODOIST_API_KEY", None)
 
     def test_missing_token_message(self):
-        saved = {k: os.environ.pop(k, None) for k in ("TODOIST_API_KEY", "TODOIST_API_TOKEN", "HERMES_HOME")}
+        saved = {k: os.environ.pop(k, None) for k in ("TODOIST_API_KEY", "TODOIST_API_TOKEN", "HERMES_HOME", "LOCALAPPDATA")}
         real_home = self.mod.Path.home
         self.mod.Path.home = staticmethod(lambda: Path(self.tmp.name))
         try:
@@ -227,7 +227,7 @@ class TodoistTokenScopeTest(unittest.TestCase):
     for each test (the host's resolver by a synthetic stand-in), and urlopen is replaced with a
     function that fails the test, so nothing touches a real profile, credential or the network."""
 
-    KEYS = ("TODOIST_API_KEY", "TODOIST_API_TOKEN", "HERMES_HOME", "HERMES_DATA_DIR_SUFFIX")
+    KEYS = ("TODOIST_API_KEY", "TODOIST_API_TOKEN", "HERMES_HOME", "HERMES_DATA_DIR_SUFFIX", "LOCALAPPDATA")
     HOST_MODULES = ("hermes_constants", "agent", "agent.secret_scope")
 
     def setUp(self):
@@ -242,7 +242,8 @@ class TodoistTokenScopeTest(unittest.TestCase):
         sys.modules["agent.secret_scope"] = None  # no host resolver unless a test installs one
         _, self.mod = load()
         self.home = Path(self.tmp.name) / "home"
-        self.default = self.home / ".hermes"
+        # Hermes keeps its home in %LOCALAPPDATA%\hermes on Windows and ~/.hermes elsewhere.
+        self.default = self.home / "AppData" / "Local" / "hermes" if os.name == "nt" else self.home / ".hermes"
         self.real_home, self.real_urlopen = self.mod.Path.home, self.mod.urllib.request.urlopen
         self.mod.Path.home = staticmethod(lambda: self.home)
 
@@ -338,7 +339,7 @@ class TodoistTokenScopeTest(unittest.TestCase):
         real_expand = self.mod.os.path.expanduser
         self.mod.os.path.expanduser = lambda p: str(self.home) + p[1:] if p.startswith("~/") else real_expand(p)
         try:
-            os.environ["HERMES_HOME"] = "~/.hermes/profiles/work"
+            os.environ["HERMES_HOME"] = "~/" + work.relative_to(self.home).as_posix()
             self.assertEqual(self.mod._env_files(), [work / ".env"])
             self.assertEqual(self.mod._todoist_token(), "WORK-PROFILE-SENTINEL")
         finally:
@@ -472,7 +473,7 @@ class TodoistTokenScopeTest(unittest.TestCase):
     def test_default_home_honours_data_dir_suffix_without_host(self):
         sys.modules["hermes_constants"] = None
         os.environ["HERMES_DATA_DIR_SUFFIX"] = "-beta"
-        self.write_env(self.home / ".hermes-beta", "TODOIST_API_KEY=SUFFIXED-HOME-SENTINEL")
+        self.write_env(self.default.with_name(self.default.name + "-beta"), "TODOIST_API_KEY=SUFFIXED-HOME-SENTINEL")
         self.assertEqual(self.mod._todoist_token(), "SUFFIXED-HOME-SENTINEL")
 
 

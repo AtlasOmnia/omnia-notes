@@ -1,7 +1,7 @@
 """Render PDF attachment pages to PNG for inline viewing in a note.
 
 Uses poppler's ``pdfinfo`` / ``pdftoppm`` command-line tools when they are
-installed (Homebrew: ``brew install poppler``). No Python dependency is added
+installed (see :func:`install_hint`). No Python dependency is added
 to the plugin. Rendered pages are cached on disk next to the notes store and
 are rebuilt on demand, so the cache is always safe to delete.
 
@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -25,6 +26,12 @@ INFO_TIMEOUT_S = 10.0
 RENDER_TIMEOUT_S = 30.0
 CACHE_MAX_BYTES = 256 * 1024 * 1024
 _SEARCH_DIRS = ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin")
+_WINDOWS_TOOLS = (  # where winget, Scoop and Chocolatey put them; a running Hermes keeps its old PATH
+    ("LOCALAPPDATA", "Microsoft/WinGet/Links/{}.exe"),
+    ("LOCALAPPDATA", "Microsoft/WinGet/Packages/*Poppler*/**/{}.exe"),
+    ("USERPROFILE", "scoop/shims/{}.exe"),
+    ("ProgramData", "chocolatey/bin/{}.exe"),
+)
 _slots = threading.BoundedSemaphore(2)
 _info_cache: dict[tuple[str, int, int], dict] = {}
 _info_lock = threading.Lock()
@@ -43,12 +50,31 @@ def find_tool(name: str) -> str | None:
     found = shutil.which(name)
     if found:
         return found
+    if os.name == "nt":
+        for var, pattern in _WINDOWS_TOOLS:
+            base = os.environ.get(var, "").strip()
+            for p in Path(base).glob(pattern.format(name)) if base else ():
+                return str(p)
+        return None
     # launchd services often run with a minimal PATH that skips Homebrew.
     for d in _SEARCH_DIRS:
         p = Path(d) / name
         if p.is_file() and os.access(p, os.X_OK):
             return str(p)
     return None
+
+
+def install_hint() -> str:
+    """How to install poppler on this host."""
+    if sys.platform == "darwin":
+        return "brew install poppler"
+    if os.name == "nt":
+        return "winget install oschwartz10612.Poppler"
+    return "install poppler-utils with your package manager"
+
+
+def _missing_tool() -> PdfError:
+    return PdfError(503, f"PDF preview needs poppler on the computer running Hermes ({install_hint()})")
 
 
 def is_pdf(path: Path) -> bool:
@@ -88,7 +114,8 @@ def _run(argv: list[str], timeout: float) -> subprocess.CompletedProcess:
     if not _slots.acquire(timeout=timeout):
         raise PdfError(503, "PDF renderer busy, try again")
     try:
-        return subprocess.run(argv, capture_output=True, timeout=timeout, check=False, stdin=subprocess.DEVNULL)
+        return subprocess.run(argv, capture_output=True, timeout=timeout, check=False, stdin=subprocess.DEVNULL,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:
         raise PdfError(422, "PDF took too long to render") from None
     finally:
@@ -105,7 +132,7 @@ def info(path: Path) -> dict:
             return dict(_info_cache[key])
     tool = find_tool("pdfinfo")
     if not tool:
-        raise PdfError(503, "PDF preview needs poppler on the Mac (brew install poppler)")
+        raise _missing_tool()
     proc = _run([tool, str(path)], INFO_TIMEOUT_S)
     if proc.returncode != 0:
         raise PdfError(422, "couldn't read this PDF (it may be password-protected or damaged)")
@@ -136,7 +163,7 @@ def render_page(path: Path, att_id: str, page: int, width: int, cache_dir: Path)
         pass
     tool = find_tool("pdftoppm")
     if not tool:
-        raise PdfError(503, "PDF preview needs poppler on the Mac (brew install poppler)")
+        raise _missing_tool()
     with tempfile.TemporaryDirectory(dir=str(cache_dir), prefix=".render-") as tmp:
         prefix = Path(tmp) / "page"
         proc = _run([tool, "-png", "-f", str(page), "-l", str(page), "-scale-to-x", str(width),
@@ -145,7 +172,10 @@ def render_page(path: Path, att_id: str, page: int, width: int, cache_dir: Path)
         if proc.returncode != 0 or not out.is_file():
             raise PdfError(422, "couldn't render this page")
         data = out.read_bytes()
-        os.replace(out, target)
+        try:
+            os.replace(out, target)
+        except PermissionError:  # Windows: another request is reading this page; it stays cached
+            pass
     prune(cache_dir)
     return data
 

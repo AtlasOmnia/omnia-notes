@@ -1,6 +1,6 @@
 """Two-step, later-turn-only soft deletion for Omnia Notes."""
 from __future__ import annotations
-import fcntl, hashlib, json, os, re, secrets, tempfile, time
+import hashlib, json, os, re, secrets, tempfile, time
 from pathlib import Path
 from . import notes_core as core
 from .tools import resolve_folder
@@ -13,12 +13,12 @@ def _path():
     return core.store_dir() / ".confirm" / "state.json"
 
 def _locked_state():
-    """Context yields state and writer; flock is held for one atomic transaction."""
+    """Context yields state and writer; file lock is held for one atomic transaction."""
     class Guard:
         def __enter__(self):
             p=_path(); p.parent.mkdir(parents=True, exist_ok=True)
-            self.fd=os.open(str(p)+".lock", os.O_CREAT|os.O_RDWR, 0o600); fcntl.flock(self.fd, fcntl.LOCK_EX)
-            try: self.data=json.loads(p.read_text())
+            self.fd=os.open(str(p)+".lock", os.O_CREAT|os.O_RDWR, 0o600); core.lock_fd(self.fd)
+            try: self.data=json.loads(p.read_text(encoding="utf-8"))
             except (OSError, ValueError): self.data={"sessions":{},"tokens":{}}
             return self.data
         def __exit__(self,*a):
@@ -33,14 +33,14 @@ def _locked_state():
                                                  prefix=".confirm-", delete=False) as stream:
                     tmp = Path(stream.name)
                     json.dump(self.data, stream)
-                os.replace(tmp, p)
+                core.replace_file(tmp, p)
                 tmp = None
             finally:
                 try:
                     if tmp is not None:
                         tmp.unlink(missing_ok=True)
                 finally:
-                    os.close(self.fd)  # closing the descriptor releases its flock
+                    os.close(self.fd)  # closing the descriptor releases its lock
     return Guard()
 
 def _user_text(kwargs):

@@ -61,12 +61,13 @@ const server = http.createServer(async (q, r) => {
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
 const origin = `http://127.0.0.1:${server.address().port}`
 const api = async (p, method = 'GET', body) => { const r = await fetch(origin + BASE + p, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }); const t = await r.text(); if (!r.ok) throw new Error(`${r.status} ${t}`); return t ? JSON.parse(t) : null }
+const LINE_START = process.platform === 'darwin' ? 'Meta+ArrowLeft' : 'Home'
 const browser = await pw.chromium.launch({ executablePath: process.env.NOTES_CHROME, headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write', 'microphone'] })
 ctx.setDefaultTimeout(5000)
 await ctx.route('**/*', (r) => /^(blob|data):/.test(r.request().url()) || new URL(r.request().url()).origin === origin ? r.continue() : r.abort())
 const page = await ctx.newPage()
-const receipt = { passed: [], failed: [], pageErrors: [], dialogs: [] }
+const receipt = { passed: [], failed: [], skipped: [], pageErrors: [], dialogs: [] }
 page.on('pageerror', (e) => receipt.pageErrors.push(String(e)))
 page.on('dialog', (d) => { receipt.dialogs.push(d.message()); d.accept() })
 const row = (t) => page.locator('.hn-scroll .hn-row').filter({ hasText: t }).first()
@@ -85,6 +86,7 @@ const placed = async (what) => { // menu fully in the window, on top, near the p
 }
 const test = async (id, fn) => {
   if (only.length && !only.includes(id)) return
+  if (id.startsWith('reports:') && !(await api('/state')).report_refs?.length) { receipt.skipped.push(id); console.log('SKIP', id, '(no Omnia Inbox)'); return }
   try { await load(); await fn(); receipt.passed.push(id); console.log('PASS', id) }
   catch (e) { receipt.failed.push({ id, error: String(e.stack || e).slice(0, 1500) }); console.log('FAIL', id, String(e).split('\n').slice(0, 6).join(' | ').slice(0, 700)); await page.screenshot({ path: path.join(out, 'fail-' + id.replace(/\W+/g, '_') + '.png') }).catch(() => {}) }
   await page.keyboard.press('Escape').catch(() => {})
@@ -147,7 +149,7 @@ await test('editor: bullets and checklist next to each other stay separate', asy
 })
 await test('editor: typed text keeps words, undo works, highlight toggles', async () => {
   await mk('<h1>Undo note</h1><div>keep me</div>'); await page.reload(); await row('Undo note').click(); await editor.getByText('keep me').click(); await page.keyboard.press('End'); await page.keyboard.type(' plus')
-  await page.keyboard.press('Meta+z'); await expect(editor).not.toContainText('keep me plus')
+  await page.keyboard.press('ControlOrMeta+z'); await expect(editor).not.toContainText('keep me plus')
   await editor.getByText('keep me').selectText(); await tool('Highlight', 'highlight'); await expect(editor.locator('mark')).toHaveText('keep me')
 })
 await test('note menu: opens at the pointer near every edge', async () => {
@@ -186,11 +188,21 @@ await test('sort and view switches', async () => {
 })
 await test('search with folder and date filters', async () => {
   await mk('<h1>Needle</h1><div>zebra text</div>'); await page.reload(); await page.locator('.hn-root > .hn-col .hn-search').first().fill('zebra'); await expect(page.locator('.hn-scroll .hn-row')).toHaveCount(1); await expect(row('Needle')).toBeVisible()
+  if (!(await api('/state')).report_refs?.length) { await expect(page.getByLabel('Folder filter')).toHaveCount(0); return } // filters come with Omnia Inbox
   await page.getByLabel('Folder filter').selectOption({ label: 'Alpha' }); await expect(page.locator('.hn-scroll .hn-row')).toHaveCount(0); await page.getByLabel('Folder filter').selectOption('')
   await page.getByLabel('From date').fill('2099-01-01'); await expect(page.locator('.hn-scroll .hn-row')).toHaveCount(0)
   await page.getByLabel('From date').fill(''); await expect(page.locator('.hn-scroll .hn-row')).toHaveCount(1)
 })
-await test('find in note', async () => { await all(); await row('Formats').click(); await expect(editor).toContainText('Heading line'); await editor.click(); await page.keyboard.press('Meta+f'); await page.getByLabel('Find in note', { exact: true }).fill('line'); await expect(page.locator('.hn-find-count')).toHaveText(/1 of 5/); await page.keyboard.press('Enter'); await expect(page.locator('.hn-find-count')).toHaveText(/2 of 5/) })
+await test('shortcuts and labels match this computer', async () => {
+  const mac = process.platform === 'darwin', mod = mac ? '⌘' : 'Ctrl+'
+  await mk('<h1>Keys note</h1><div>plain words</div>'); await page.reload(); await all(); await row('Keys note').click(); await editor.getByText('plain words').selectText()
+  await page.keyboard.press('ControlOrMeta+b'); await expect(editor.locator('b')).toHaveText('plain words')
+  await page.keyboard.press('ControlOrMeta+Shift+l'); await expect(editor.locator('.hn-checklist li')).toHaveCount(1); await saved()
+  const titles = await page.locator('.hn-root [title]').evaluateAll((els) => els.map((e) => e.title)); assert.ok(titles.some((t) => t.includes(`New Note (${mod}N)`)), titles.join(' | '))
+  if (!mac) assert.deepEqual(titles.filter((t) => /[⌘⌥⇧]/.test(t)), [])
+  const n = (await api('/state')).notes.length; await page.keyboard.press('ControlOrMeta+n'); await expect.poll(async () => (await api('/state')).notes.length).toBe(n + 1)
+})
+await test('find in note', async () => { await all(); await row('Formats').click(); await expect(editor).toContainText('Heading line'); await editor.click(); await page.keyboard.press('ControlOrMeta+f'); await page.getByLabel('Find in note', { exact: true }).fill('line'); await expect(page.locator('.hn-find-count')).toHaveText(/1 of 5/); await page.keyboard.press('Enter'); await expect(page.locator('.hn-find-count')).toHaveText(/2 of 5/) })
 await test('share: copy, export, new session', async () => {
   await all(); await row('Formats').click(); await expect(editor).toContainText('Heading line')
   const share = async (t) => { await tool('Share / Export…', 'share'); await page.locator('.hn-popover').getByRole('button', { name: t }).click() }
@@ -209,7 +221,7 @@ await test('attachments: image, PDF, file, browser, viewer', async () => {
 })
 await test('attachments: a file added mid-line is kept, and the line is not split', async () => {
   for (const [name, html, sel] of [['line', '<div>alpha omega</div><div>next</div>', 'div'], ['checklist', '<ul class="hn-checklist"><li data-checked="false">alpha omega</li><li data-checked="false">two</li></ul>', 'li'], ['mono', '<pre>alpha omega</pre>', 'pre']]) {
-    const n = await mk(`<h1>Mid ${name}</h1>${html}`); await page.reload(); await all(); await row('Mid ' + name).click(); await editor.getByText('alpha omega').click(); await page.keyboard.press('Meta+ArrowLeft'); for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight')
+    const n = await mk(`<h1>Mid ${name}</h1>${html}`); await page.reload(); await all(); await row('Mid ' + name).click(); await editor.getByText('alpha omega').click(); await page.keyboard.press(LINE_START); for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight')
     await page.locator('.hn-ed-toolbar input[type=file]').setInputFiles([path.join(out, 'plain.txt'), path.join(out, 'doc.pdf'), path.join(out, 'img.png')])
     await expect(editor.locator('.hn-file')).toHaveCount(2); await expect(editor.locator('.hn-pdf img')).toHaveCount(1); await expect(editor.locator('img[data-hn-att]').first()).toBeVisible(); await saved()
     assert.equal((await api('/state')).notes.find((x) => x.id === n.id).attachments, 3, name); await expect(editor.locator(sel).filter({ hasText: 'alpha omega' }).first()).toBeVisible()
@@ -224,8 +236,9 @@ await test('recording: real recorder saves a playable attachment; dictation land
   await pick('Record Audio'); await page.waitForTimeout(2500); await strip('Stop').click(); await expect(editor.locator('.hn-audio')).toHaveCount(1); await saved(); assert.equal(await atts(), 1)
   const id = await editor.locator('.hn-audio').getAttribute('data-hn-att'), att = await api('/attachments/' + id)
   assert.match(att.content_type || att.filename, /webm|ogg|mp4|m4a/)
-  const secs = await page.evaluate(async (b64) => { const c = new AudioContext(); const a = await c.decodeAudioData(Uint8Array.from(atob(b64), (x) => x.charCodeAt(0)).buffer); return a.duration }, att.data); assert.ok(secs > 1.5 && secs < 5, `decoded ${secs}s`)
-  await editor.getByText('start end').click(); await page.keyboard.press('Meta+ArrowLeft'); await pick('Dictate'); await page.evaluate(() => { VOICE.partial('hello') }); await expect(page.locator('.hn-rec')).toContainText('hello'); await strip('Stop').click(); await page.evaluate(() => VOICE.settle('Hello there')); await expect(page.locator('.hn-rec')).toHaveCount(0); await saved()
+  const secs = await page.evaluate(async (b64) => { const c = new AudioContext(); const a = await c.decodeAudioData(Uint8Array.from(atob(b64), (x) => x.charCodeAt(0)).buffer); return a.duration }, att.data); assert.ok(secs > 1 && secs < 5, // the simulated microphone runs slow in Linux containers
+     `decoded ${secs}s`)
+  await editor.getByText('start end').click(); await page.keyboard.press(LINE_START); await pick('Dictate'); await page.evaluate(() => { VOICE.partial('hello') }); await expect(page.locator('.hn-rec')).toContainText('hello'); await strip('Stop').click(); await page.evaluate(() => VOICE.settle('Hello there')); await expect(page.locator('.hn-rec')).toHaveCount(0); await saved()
   assert.match((await api('/notes/' + n.id)).html, /<div>Hello there start end<\/div>/); assert.equal(await atts(), 1)
   await pick('Record + Transcribe'); await page.waitForTimeout(1500); await strip('Stop').click(); await page.evaluate(() => VOICE.settle('Both words')); await expect(editor.locator('.hn-audio')).toHaveCount(2); await saved(); assert.match((await api('/notes/' + n.id)).html, /Both words/); assert.equal(await atts(), 2)
   await pick('Record Audio'); await page.waitForTimeout(1200); await strip('Discard').click(); await page.waitForTimeout(1200); assert.equal(await atts(), 2); assert.equal(await page.evaluate(() => VOICE.chat.length), 0)
@@ -286,5 +299,5 @@ await test('folder delete sends its notes to Recently Deleted', async () => {
 receipt.notices = await page.evaluate(() => window.H.world.notices)
 await browser.close(); server.close()
 await writeFile(path.join(out, 'results.json'), JSON.stringify(receipt, null, 1))
-console.log(`${receipt.passed.length} passed, ${receipt.failed.length} failed, page errors ${receipt.pageErrors.length}`, receipt.pageErrors.slice(0, 3))
+console.log(`${receipt.passed.length} passed, ${receipt.failed.length} failed, ${receipt.skipped.length} skipped, page errors ${receipt.pageErrors.length}`, receipt.pageErrors.slice(0, 3))
 process.exitCode = receipt.failed.length || receipt.pageErrors.length ? 1 : 0

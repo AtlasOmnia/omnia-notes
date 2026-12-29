@@ -482,6 +482,15 @@ test('blank-note cleanup runs only on note switch/unmount (regression: new note 
   assert.ok(!/meta/.test(saveDeps), 'save must not change identity when the note loads')
 })
 
+test('device names and shortcut labels follow the computer', { skip: !canVm && 'needs --experimental-vm-modules' }, async () => {
+  const ns = await load()
+  assert.deepEqual(['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Mozilla/5.0 (X11; Linux x86_64)'].map((ua) => ns.deviceName(ua)), ['Mac', 'Windows', 'Linux'])
+  assert.equal(ns.keyLabel('⇧⌘L', 'Mac'), '⇧⌘L')
+  assert.deepEqual(['⌘B', '⇧⌘L', '⌥⇧⌘A', '⌥⌘−', '⇧⌘\\', '⇧↩', '↩'].map((k) => ns.keyLabel(k, 'Windows')), ['Ctrl+B', 'Ctrl+Shift+L', 'Ctrl+Alt+Shift+A', 'Ctrl+Alt+-', 'Ctrl+Shift+\\', 'Shift+Enter', 'Enter'])
+  assert.equal(ns.keyLabel('⌘F', 'Linux'), 'Ctrl+F')
+  assert.match(ns.micHelp('Windows'), /Privacy & security/)
+  assert.match(ns.micHelp('Mac'), /System Settings/)
+})
 test('inline PDF helpers', { skip: !canVm && 'needs --experimental-vm-modules' }, async () => {
   const ns = await load()
   assert.equal(ns.isPdfName('Lease.PDF'), true)
@@ -495,7 +504,8 @@ test('inline PDF helpers', { skip: !canVm && 'needs --experimental-vm-modules' }
   assert.equal(ns.pdfViewHeight(99999, null, 700), 4000)
   assert.equal(ns.pdfViewHeight(0, { width: 612, height: 792 }, 400), Math.round(400 * 792 / 612) + 20)
   assert.equal(ns.pdfViewHeight(0, { width: 612, height: 792 }, 900), 560)   // capped at ~one screen
-  assert.match(ns.pdfErrorText(new Error('PDF preview needs poppler on the Mac')), /brew install poppler/)
+  assert.match(ns.pdfErrorText(new Error('503: {"detail":"PDF preview needs poppler on the computer running Hermes (winget install oschwartz10612.Poppler)"}')), /running Hermes \(winget install oschwartz10612\.Poppler\)\.$/)
+  assert.match(ns.pdfErrorText(new Error('PDF preview needs poppler on the Mac (brew install poppler)')), /\(brew install poppler\)/) // older backend
   assert.match(ns.pdfErrorText(new Error("couldn't read this PDF (it may be password-protected or damaged)")), /password/)
   assert.equal(ns.pdfErrorText(new Error('boom')), 'Preview unavailable.')
 })

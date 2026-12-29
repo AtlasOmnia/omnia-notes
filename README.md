@@ -65,12 +65,12 @@ Desktop.
 | Setup | Status |
 |---|---|
 | macOS host with Hermes Desktop on the same Mac | Backend tested on macOS. Editor tested in Electron with a synthetic host, not a full Desktop session. |
-| Linux host | Not tested. |
-| Windows host (backend running on Windows) | **Not supported.** The backend uses a file-locking module that does not exist on Windows. |
-| Hermes Desktop on Windows, connected to a macOS host | The interface passed a Windows Chrome smoke test using fictional notes. The Windows Desktop client connection is not yet qualified. |
+| Linux host | Tested on 64-bit ARM Linux: installed in the official Hermes container, and the Notes page used end to end in Chromium. Not yet tried in a full Desktop session. |
+| Windows host | Tested on Windows 11: installed in a separate Hermes home, and the Notes page used end to end in Chrome. Not yet tried in a full Desktop session. Omnia Inbox does not run on Windows, so its reports are not available there. |
+| Hermes Desktop on Windows, connected to a macOS host | The Notes page passes in Chrome on Windows. The Windows Desktop client connection is not yet qualified. |
 | Phone apps | Not part of this package. |
 
-Some optional features need macOS tools. See [Optional connections](#optional-connections).
+Apple Reminders needs a Mac host. See [Optional connections](#optional-connections).
 
 ## Install
 
@@ -95,6 +95,9 @@ are not qualified. Only isolated test installations have been exercised.
    ```sh
    hermes plugins install "${NOTES_REPOSITORY:?set the verified repository URL}"
    ```
+
+   In Windows PowerShell, use `hermes plugins install "<repository URL>"` with the
+   same reviewed URL.
 
    If asked about installing Node dependencies, decline for ordinary use. These
    dependencies are for development and testing. We tested an interactive local
@@ -163,6 +166,9 @@ Your notes are stored as files in one folder on the Hermes host:
 ```
 ~/.hermes/hermes-notes/
 ```
+
+On Windows, `~` is your user folder: `C:\Users\<you>\.hermes\hermes-notes\`.
+This is not the `AppData\Local\hermes` folder that holds Hermes itself.
 
 This is one notebook for your user account on that computer. **Every Hermes
 profile on the same account uses the same notebook.** A different folder can be
@@ -295,7 +301,7 @@ Omnia Notes works without any of these.
 | Connection | What it adds | What it needs |
 |---|---|---|
 | Dictation | Turn speech into text in a note. | A recent Hermes Desktop that offers dictation to plugins, and a transcription provider in Hermes Voice settings. Without it, Dictate and Record + Transcribe are turned off in the menu; Record Audio still works. |
-| PDF viewer | Read PDF attachments inside the note. | Poppler on the Mac host (`brew install poppler`). Without it, PDFs still attach and can be saved. |
+| PDF viewer | Read PDF attachments inside the note. | Poppler on the computer running Hermes. macOS: `brew install poppler`. Windows: `winget install oschwartz10612.Poppler`. Debian or Ubuntu: `sudo apt install poppler-utils`. Without it, PDFs still attach and can be saved. |
 | Apple Reminders | Send checklist items to Reminders. | macOS host with the `remindctl` command installed. |
 | Todoist | Send checklist items to Todoist. | A Todoist API token in `TODOIST_API_KEY` or `TODOIST_API_TOKEN` for the active profile: in that profile's `.env` file (or a Hermes secret source), or in the environment of a single-profile Hermes. When Hermes serves a request for a profile other than the one it started with, only that profile's own token is used, never the starting profile's. The token is never shown or logged. |
 | Omnia Inbox | Keep Inbox reports in your notebook, add your own notes to them, and ask about them. | The separate Omnia Inbox plugin, installed and enabled in the same profile. See [the Inbox contract](docs/NOTES-INBOX-CONTRACT.md). |
@@ -311,13 +317,15 @@ There is no settings page. Everything you can set:
 |---|---|
 | Notes password | In the Notes page, when you lock your first note. |
 | Turn the plugin on or off | `hermes plugins enable hermes-notes` / `hermes plugins disable hermes-notes` |
-| Notebook folder | `HERMES_NOTES_DIR` environment variable (default `~/.hermes/hermes-notes`). |
+| Notebook folder | `HERMES_NOTES_DIR` environment variable (default `~/.hermes/hermes-notes`; on Windows that is `C:\Users\<you>\.hermes\hermes-notes`). |
 | Todoist token | `TODOIST_API_KEY` or `TODOIST_API_TOKEN` (see above). |
 | Folder collapse, PDF viewer size | Remembered on each computer automatically. |
 
 ## Known limits
 
-- Windows hosts are not supported (see [Where it runs](#where-it-runs)).
+- On Windows, Omnia Inbox reports and Apple Reminders are not available.
+- Keep the notebook on a local disk. File locking is not tested on network or
+  cloud-synced folders.
 - Drag and drop moves one item at a time. Folders can't be deleted by dragging.
 - The PDF viewer shows up to 500 pages. It can't show password-protected or
   damaged PDFs.

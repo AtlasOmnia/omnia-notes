@@ -12,6 +12,9 @@ package.
 - Search within a note, preview an AI prompt and review replies before inserting them.
 - Guard unsaved drafts and bulk actions. Hide report controls on new standalone notebooks.
 - Keep the editor undimmed while the Ask AI panel is open.
+- Runs on Windows and Linux hosts as well as macOS. On Windows, saving waits briefly when antivirus or a sync program has a notes file open.
+- A folder list or notes-password file that can't be read for a moment is now reported as an error. It could have been treated as empty and then overwritten.
+- Shortcut hints show Ctrl, Alt and Shift on Windows and Linux. Missing-PDF-tool messages name the right install command for the computer running Hermes.
 - A **Record** menu sits beside Ask AI at every width. **Dictate** types your speech at the cursor, **Record Audio** saves an audio attachment, and **Record + Transcribe** does both. A strip shows the time, level and live text, with Pause, Resume, Stop and Discard. Dictation needs a recent Hermes Desktop and uses the transcription provider in your Hermes Voice settings; Record Audio stays in your notebook.
 - Files, PDFs and recordings added while the cursor is in the middle of a line no longer disappear from the note. They go on their own line below it.
 - Menus, pop-ups and dialogs have solid backgrounds in every theme. Note text no longer shows through them.

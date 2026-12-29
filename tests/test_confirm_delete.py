@@ -24,21 +24,21 @@ class DeleteTest(unittest.TestCase):
   import stat
   state=self.d._path(); state.parent.mkdir(parents=True,exist_ok=True)
   fixed=state.with_suffix('.tmp'); victim=state.parent/'unrelated'; victim.write_text('unchanged')
-  fixed.symlink_to(victim)
+  if os.name=='posix': fixed.symlink_to(victim)  # Windows needs a special right to create links
   original=json.dump; modes=[]
   def check(data,stream,*args,**kwargs):
    modes.append(stat.S_IMODE(os.fstat(stream.fileno()).st_mode))
    return original(data,stream,*args,**kwargs)
   with patch.object(self.d.json,'dump',check): self.hook(turn_id='first')
-  self.assertEqual(victim.read_text(),'unchanged'); self.assertEqual(modes,[0o600]); self.assertEqual(stat.S_IMODE(state.stat().st_mode),0o600)
+  self.assertEqual(victim.read_text(),'unchanged'); self.assertEqual(len(modes),1)
+  if os.name=='posix': self.assertEqual(modes,[0o600]); self.assertEqual(stat.S_IMODE(state.stat().st_mode),0o600)
  def test_replace_failure_preserves_state_releases_lock_and_removes_temp(self):
   from unittest.mock import patch
   self.hook(turn_id='before'); state=self.d._path(); before=state.read_bytes(); names=set(state.parent.iterdir())
-  with patch.object(self.d.os,'replace',side_effect=OSError('synthetic write failure')):
+  with patch.object(self.c.os,'replace',side_effect=OSError('synthetic write failure')):
    with self.assertRaises(OSError): self.hook(turn_id='failed')
   self.assertEqual(state.read_bytes(),before); self.assertEqual(set(state.parent.iterdir()),names)
-  with open(str(state)+'.lock','r') as handle:
-   self.d.fcntl.flock(handle,self.d.fcntl.LOCK_EX|self.d.fcntl.LOCK_NB)
+  with open(str(state)+'.lock','r+') as handle: self.assertTrue(self.c.try_lock_fd(handle.fileno()))
   self.hook(turn_id='after'); self.assertNotEqual(state.read_bytes(),before)
  def test_preview_side_effect_free_and_success_after_new_turn_single_use(self):
   p=self.preview(); self.assertEqual(p["preview"][0]["title"],"Target note"); self.assertFalse(self.c.load_note(self.n["id"])["deleted_at"])

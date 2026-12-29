@@ -847,7 +847,7 @@ async def upload_attachment(note_id: str, file: UploadFile = File(...)):
                 fh.write(data)
                 fh.flush()
                 os.fsync(fh.fileno())
-            os.replace(tmp, d / f"{att['id']}.bin")
+            core.replace_file(tmp, d / f"{att['id']}.bin")
         except BaseException:
             try:
                 os.unlink(tmp)
@@ -930,10 +930,7 @@ def pdf_page(att_id: str, page: int, w: int = Query(1200, ge=100, le=4000)):
 # ----------------------------------------------------------- notes lock --
 
 def _load_lock() -> dict | None:
-    try:
-        data = json.loads((core.store_dir() / "lock.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    data = core.read_json(core.store_dir() / "lock.json")
     return data if isinstance(data, dict) and data.get("salt") else None
 
 
@@ -968,10 +965,7 @@ _SMART_BOOL_RULES = ("attachments", "checklists", "pinned", "locked", "audio")
 
 
 def _load_smart() -> list[dict]:
-    try:
-        data = json.loads((core.store_dir() / "smart_folders.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    data = core.read_json(core.store_dir() / "smart_folders.json")
     return [f for f in data if isinstance(f, dict) and _ID_RE.match(str(f.get("id", "")))] if isinstance(data, list) else []
 
 

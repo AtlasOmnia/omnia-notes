@@ -60,6 +60,7 @@ async function mount(W = createWorld(), extra) {
 test.afterEach(async () => { observers.length = 0; delete document.execCommand; while (mounted.length) { const h = mounted.pop(); if (h.el.isConnected) await h.unmount() } localStorage.clear() })
 const q = (s) => document.querySelector(s), qa = (s) => [...document.querySelectorAll(s)]
 const row = (title) => qa('.hn-row').find((e) => e.querySelector('.hn-row-title')?.textContent.trim() === title)
+const BOLD = process.platform === 'darwin' ? 'Bold (⌘B)' : 'Bold (Ctrl+B)'
 const btn = (label, scope = document) => [...scope.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === label || b.textContent.trim() === label)
 async function click(el) { assert.ok(el, 'element exists'); await React.act(async () => el.click()); await tick() }
 async function key(el, init) { let ok; await React.act(async () => { ok = el.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })) }); await tick(); return ok }
@@ -120,7 +121,7 @@ test('keyboard-activated toolbar buttons restore the editor selection before for
   document.execCommand = (cmd, ui, value) => { calls.push([cmd, String(window.getSelection())]); return true }
   const t = textNode(editor, 'Editor content'); selectText(t, 0, 6)
   await fire(editor, 'mouseup')
-  const bold = btn('Bold (⌘B)', toolbar); bold.focus()
+  const bold = btn(BOLD, toolbar); bold.focus()
   window.getSelection().removeAllRanges()
   await click(bold) // keyboard Enter/Space on a native button dispatches click
   assert.deepEqual(calls.at(-1), ['bold', 'Editor'])
@@ -256,7 +257,7 @@ test('read-only (Recently Deleted) note disables formatting and the floating bar
   const W = createWorld(); const d = W.data.notes.find((n) => n.id === 'd'); d.deleted_at = NOW / 1000
   const h = await mount(W); await click(qa('.hn-folder').find((f) => /Recently Deleted/.test(f.textContent))); await click(row('Deleted pinned note'))
   const editor = q('.hn-editor'), toolbar = q('.hn-ed-toolbar')
-  assert.ok(btn('Bold (⌘B)', toolbar).disabled)
+  assert.ok(btn(BOLD, toolbar).disabled)
   assert.ok(btn('Ask AI', toolbar).disabled)
   selectText(textNode(editor, 'Editor content'), 0, 6); await fire(editor, 'mouseup')
   assert.equal(q('.hn-float'), null); void h

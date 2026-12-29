@@ -21,11 +21,11 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -202,7 +202,11 @@ def _active_home() -> Path:
     home = os.environ.get("HERMES_HOME", "").strip()
     if home:
         return Path(os.path.expanduser(os.path.expandvars(home)))
-    return Path.home() / (".hermes" + os.environ.get("HERMES_DATA_DIR_SUFFIX", ""))
+    suffix = os.environ.get("HERMES_DATA_DIR_SUFFIX", "")
+    if core.WINDOWS:
+        local = os.environ.get("LOCALAPPDATA", "").strip()
+        return (Path(local) if local else Path.home() / "AppData" / "Local") / ("hermes" + suffix)
+    return Path.home() / (".hermes" + suffix)
 
 
 def _env_files() -> list[Path]:
@@ -341,6 +345,8 @@ def _remindctl() -> str:
         return found
     if os.path.isfile(_HOMEBREW_REMINDCTL) and os.access(_HOMEBREW_REMINDCTL, os.X_OK):
         return _HOMEBREW_REMINDCTL
+    if sys.platform != "darwin":
+        raise SendError("Apple Reminders needs Hermes running on a Mac; use Todoist instead")
     raise SendError("Apple Reminders isn't available (remindctl not installed)")
 
 
@@ -403,7 +409,7 @@ def _ledger():
     path = _ledger_path()
     fd = os.open(str(path.with_suffix(".lock")), os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        core.lock_fd(fd)
         try:
             entries = json.loads(path.read_text(encoding="utf-8"))
             entries = entries if isinstance(entries, list) else []
@@ -415,8 +421,7 @@ def _ledger():
         yield box
         core.atomic_write(path, box["entries"][-LEDGER_MAX:])
     finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        os.close(fd)
+        os.close(fd)  # also releases the lock
 
 
 # ------------------------------------------------------------------ tool --

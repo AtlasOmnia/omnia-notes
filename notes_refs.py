@@ -100,10 +100,7 @@ class RefStore:
         return self.dir() / f"{ref_id}.json"
 
     def load(self, ref_id):
-        try:
-            data = json.loads(self._path(ref_id).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
+        data = self.core.read_json(self._path(ref_id))
         return data if isinstance(data, dict) and data.get("id") == ref_id else None
 
     def _require(self, ref_id, *, mutable=False):
@@ -124,7 +121,7 @@ class RefStore:
             if path.name.startswith(".tmp-") or path.name == IDENTITY_FILE:
                 continue
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
+                data = json.loads(self.core.patiently(path.read_bytes).decode("utf-8"))
             except (OSError, ValueError):
                 continue
             if isinstance(data, dict) and REF_ID_RE.match(str(data.get("id", ""))) and path.stem == data["id"]:
@@ -147,7 +144,7 @@ class RefStore:
         try:
             if path.is_symlink():
                 raise ValueError()
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(self.core.patiently(path.read_bytes).decode("utf-8"))
             if not isinstance(data, dict) or not STORE_ID_RE.match(str(data.get("store_id", ""))) \
                     or not isinstance(data.get("path"), str):
                 raise ValueError()
@@ -381,7 +378,7 @@ class RefStore:
             status = getattr(exc, "status", 503)
             if status in DEFINITIVE:
                 # The membership never became visible as kept: drop the intent.
-                self._path(ref["id"]).unlink(missing_ok=True)
+                self.core.remove_file(self._path(ref["id"]))
             raise _err(core, status if status in DEFINITIVE else 503,
                        getattr(exc, "code", "inbox_unavailable") if status in DEFINITIVE else "keep_pending_retry")
         ref["phase"] = "active"
@@ -548,7 +545,7 @@ class RefStore:
             port.release_hold(ref["id"], holder)
         except Exception:  # noqa: BLE001 - fail-safe: keep the hold and the (visible) releasing record
             return pending
-        self._path(ref["id"]).unlink(missing_ok=True)
+        self.core.remove_file(self._path(ref["id"]))
         return {"id": ref["id"], "permanent": True, "hold_released": True}
 
     def complete_pending_releases(self, port, *, item_id=None):

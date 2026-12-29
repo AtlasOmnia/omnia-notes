@@ -6,6 +6,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -50,6 +52,11 @@ class PdfHelpersTest(unittest.TestCase):
             self.p.parse_pdfinfo("Syntax Error: nope")
         self.assertEqual(ctx.exception.status, 422)
         self.assertEqual(self.p.parse_pdfinfo("Pages: 9000\n")["pages"], self.p.MAX_PAGES)
+
+    def test_missing_poppler_names_this_systems_install_command(self):
+        for platform, name, want in (("darwin", "posix", "brew install"), ("linux", "posix", "poppler-utils"), ("win32", "nt", "winget install")):
+            with patch.object(self.p.sys, "platform", platform), patch.object(self.p, "os", SimpleNamespace(name=name)):
+                self.assertIn(want, self.p._missing_tool().detail)
 
     def test_prune_drops_oldest_over_budget(self):
         with tempfile.TemporaryDirectory() as d:

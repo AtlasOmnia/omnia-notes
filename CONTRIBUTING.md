@@ -100,6 +100,8 @@ Two more browser checks use Hermes Desktop's own compiled styles. Set
   named `img.png`, `doc.pdf` and `plain.txt`. Start the backend first, from outside
   the repository, with `harness/live-backend.py <scratch folder> <plugin folder> <port>`.
   It needs `OMNIA_INBOX_SOURCE` and the Hermes checkout on `PYTHONPATH`, as above.
+  Without `OMNIA_INBOX_SOURCE` it serves Notes alone and the report test is skipped;
+  use that on Windows.
 
 ## License
 
