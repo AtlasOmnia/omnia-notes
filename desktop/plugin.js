@@ -2588,7 +2588,7 @@ const FORMATS = [
 
 // Rich-text formatting via the browser's editing command (document.execCommand),
 // NOT child_process — there is no shell anywhere in this renderer plugin.
-function exec(cmd, value) {
+function applyEditorCommand(cmd, value) {
   try { return document.execCommand(cmd, false, value) === true } catch { return false /* unsupported */ }
 }
 
@@ -2631,7 +2631,7 @@ export function insertAttachment(editor, html, id) {
     sel.removeAllRanges()
     sel.addRange(end)
   }
-  exec('insertHTML', html)
+  applyEditorCommand('insertHTML', html)
   if (!has()) editor.insertAdjacentHTML('beforeend', html) // never lose an uploaded file
 }
 
@@ -2696,7 +2696,7 @@ export function leavePre(editor) {
  *  which turned bullets into checkboxes (and the reverse); split the two kinds apart again. */
 function startList(editor, checklist) {
   const old = new Set(editor.querySelectorAll('li'))
-  exec('insertUnorderedList')
+  applyEditorCommand('insertUnorderedList')
   const ul = closestList(editor)
   if (!ul) return null
   const items = [...ul.children]
@@ -2721,7 +2721,7 @@ export function toggleChecklist(editor) {
   leavePre(editor)
   let ul = closestList(editor)
   if (ul && ul.classList.contains('hn-checklist')) {
-    exec('insertUnorderedList') // unwrap back to body text
+    applyEditorCommand('insertUnorderedList') // unwrap back to body text
     return
   }
   if (!ul) ul = startList(editor, true)
@@ -2749,7 +2749,7 @@ function toggleHighlight(editor) {
   if (range.collapsed) return
   const box = document.createElement('div')
   box.appendChild(range.cloneContents())
-  exec('insertHTML', `<mark>${sanitizeHtml(box.innerHTML)}</mark>`)
+  applyEditorCommand('insertHTML', `<mark>${sanitizeHtml(box.innerHTML)}</mark>`)
 }
 
 function closestCell(editor) {
@@ -2891,7 +2891,7 @@ const emptyItem = (li) => !li.textContent.replace(/\u200b/g, '').trim() && !li.q
  *  browser's own editing command when available so native undo keeps working. */
 export function checklistEnter(editor, li) {
   const before = new Set(editor.querySelectorAll('ul.hn-checklist > li'))
-  if (exec('insertParagraph')) {
+  if (applyEditorCommand('insertParagraph')) {
     for (const item of editor.querySelectorAll('ul.hn-checklist > li')) if (!before.has(item)) item.setAttribute('data-checked', 'false')
     return 'native'
   }
@@ -3995,7 +3995,7 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
     if (readOnly) return
     restoreSelection()
     if (block !== 'pre') leavePre(editorRef.current)
-    exec('formatBlock', block)
+    applyEditorCommand('formatBlock', block)
     markDirty()
   }
 
@@ -4319,8 +4319,8 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
       insertLinkPreview(url)
       return
     }
-    if (html) exec('insertHTML', sanitizeHtml(html))
-    else if (text) exec('insertText', text)
+    if (html) applyEditorCommand('insertHTML', sanitizeHtml(html))
+    else if (text) applyEditorCommand('insertText', text)
     markDirty()
   }
 
@@ -4329,7 +4329,7 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
   const insertLinkPreview = (url) => {
     const el = editorRef.current
     const token = Math.random().toString(36).slice(2)
-    exec('insertHTML', `<a href="${escapeHtml(url)}" data-hn-pending="${token}">${escapeHtml(url)}</a>&nbsp;`)
+    applyEditorCommand('insertHTML', `<a href="${escapeHtml(url)}" data-hn-pending="${token}">${escapeHtml(url)}</a>&nbsp;`)
     markDirty()
     api('/link-preview', { method: 'POST', body: { url }, timeoutMs: 15_000 })
       .then((meta) => {
@@ -4483,16 +4483,16 @@ function Editor({ noteId, folders, onDeleted, onMoved }) {
 
   const cmds = {
     format: { icon: jsx('span', { style: { fontWeight: 600 }, children: 'Aa' }), label: 'Paragraph Style…', title: 'Format', disabled: readOnly, popup: 'format', act: () => togglePopover('format') },
-    bold: { icon: 'bold', label: 'Bold', title: `Bold (${keyLabel('⌘B')})`, kbd: keyLabel('⌘B'), disabled: readOnly, act: () => applyFormat(() => exec('bold')) },
-    italic: { icon: 'italic', label: 'Italic', title: `Italic (${keyLabel('⌘I')})`, kbd: keyLabel('⌘I'), disabled: readOnly, act: () => applyFormat(() => exec('italic')) },
-    underline: { icon: jsx('span', { style: { textDecoration: 'underline' }, children: 'U' }), label: 'Underline', title: `Underline (${keyLabel('⌘U')})`, kbd: keyLabel('⌘U'), disabled: readOnly, act: () => applyFormat(() => exec('underline')) },
-    strike: { icon: jsx('span', { style: { textDecoration: 'line-through' }, children: 'S' }), label: 'Strikethrough', title: 'Strikethrough', disabled: readOnly, act: () => applyFormat(() => exec('strikeThrough')) },
-    bullets: { icon: 'list-unordered', label: 'Bulleted List', title: 'Bulleted List', disabled: readOnly, act: () => applyFormat(() => { const el = editorRef.current; leavePre(el); if (closestList(el)) exec('insertUnorderedList'); else startList(el, false) }) },
-    numbers: { icon: 'list-ordered', label: 'Numbered List', title: 'Numbered List', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); exec('insertOrderedList') }) },
+    bold: { icon: 'bold', label: 'Bold', title: `Bold (${keyLabel('⌘B')})`, kbd: keyLabel('⌘B'), disabled: readOnly, act: () => applyFormat(() => applyEditorCommand('bold')) },
+    italic: { icon: 'italic', label: 'Italic', title: `Italic (${keyLabel('⌘I')})`, kbd: keyLabel('⌘I'), disabled: readOnly, act: () => applyFormat(() => applyEditorCommand('italic')) },
+    underline: { icon: jsx('span', { style: { textDecoration: 'underline' }, children: 'U' }), label: 'Underline', title: `Underline (${keyLabel('⌘U')})`, kbd: keyLabel('⌘U'), disabled: readOnly, act: () => applyFormat(() => applyEditorCommand('underline')) },
+    strike: { icon: jsx('span', { style: { textDecoration: 'line-through' }, children: 'S' }), label: 'Strikethrough', title: 'Strikethrough', disabled: readOnly, act: () => applyFormat(() => applyEditorCommand('strikeThrough')) },
+    bullets: { icon: 'list-unordered', label: 'Bulleted List', title: 'Bulleted List', disabled: readOnly, act: () => applyFormat(() => { const el = editorRef.current; leavePre(el); if (closestList(el)) applyEditorCommand('insertUnorderedList'); else startList(el, false) }) },
+    numbers: { icon: 'list-ordered', label: 'Numbered List', title: 'Numbered List', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); applyEditorCommand('insertOrderedList') }) },
     checklist: { icon: 'checklist', label: 'Checklist', title: `Checklist (${keyLabel('⇧⌘L')})`, kbd: keyLabel('⇧⌘L'), disabled: readOnly, act: () => applyFormat(() => toggleChecklist(editorRef.current)) },
-    quote: { icon: 'quote', label: 'Block Quote', title: 'Block Quote', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); exec('formatBlock', 'blockquote') }) },
+    quote: { icon: 'quote', label: 'Block Quote', title: 'Block Quote', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); applyEditorCommand('formatBlock', 'blockquote') }) },
     highlight: { icon: jsx('mark', { style: { padding: '0 3px', borderRadius: 3 }, children: 'H' }), label: 'Highlight', title: `Highlight (${keyLabel('⇧⌘E')})`, kbd: keyLabel('⇧⌘E'), disabled: readOnly, act: () => applyFormat(() => toggleHighlight(editorRef.current)) },
-    table: { icon: 'table', label: 'Table', title: 'Table (Tab moves between cells)', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); exec('insertHTML', TABLE_HTML) }) },
+    table: { icon: 'table', label: 'Table', title: 'Table (Tab moves between cells)', disabled: readOnly, act: () => applyFormat(() => { leavePre(editorRef.current); applyEditorCommand('insertHTML', TABLE_HTML) }) },
     attach: { icon: 'file-media', label: 'Attach Image or File…', title: `Attach Image or File (${keyLabel('⌥⇧⌘A')}) — or paste / drop`, kbd: keyLabel('⌥⇧⌘A'), disabled: readOnly || !!meta?.locked, act: () => { if (readOnly) return; rememberRange(); fileRef.current?.click() } },
     pin: { icon: 'pinned', label: meta?.pinned ? 'Unpin Note' : 'Pin Note', on: !!meta?.pinned, disabled: readOnly, act: () => togglePin() },
     lock: { icon: meta?.locked && !sealed ? 'unlock' : 'lock', label: sealed ? 'Unlock Note' : meta?.locked ? 'Remove Lock' : 'Lock Note', on: !!meta?.locked, disabled: !!meta?.deleted_at, act: () => toggleLock() },

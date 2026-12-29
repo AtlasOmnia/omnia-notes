@@ -1,6 +1,13 @@
 name: hermes-notes
 version: 0.3.0-beta.1
 description: Omnia Notes — a notebook for Hermes Desktop, inspired by Apple Notes (nested folders, pinned notes, rich text, checklists, Recently Deleted) plus agent tools to search, read, create, edit, capture into lists, summarize, save chats, send checklists to Todoist/Reminders, and delete with confirmation. Local JSON storage; no Apple Notes connection.
+author: Atlas Omnia
+license: Apache-2.0
+homepage: https://github.com/AtlasOmnia/omnia-notes
+platforms: [macos, linux, windows]
+manifest_version: 1
+api_version: 1
+requires_hermes: ">=1.1.2"
 kind: standalone
 provides_tools:
   - hermes_notes_search
