@@ -100,22 +100,22 @@ path and query. Avoid pasting sensitive URLs, including password reset links. Th
 preview service checks for public addresses, pins the connection to the checked
 address and does not follow redirects. It uses text details such as the page title.
 
-The Todoist token is `TODOIST_API_KEY` or `TODOIST_API_TOKEN`, resolved for the
-active profile only:
+The Todoist token is `TODOIST_API_KEY` or `TODOIST_API_TOKEN`, looked up through
+Hermes for the active profile. Omnia Notes does not open `.env` files itself.
 
-- **Request bound to a profile.** Only that profile's own secrets are used (its
-  `.env` and Hermes secret sources, through Hermes's scoped resolver when present).
-  The process environment is never read, because it holds the `.env` of the
-  profile Hermes was started with.
-- **Multiplexing gateway or a profile secret scope.** Hermes's profile-scoped
-  `get_secret` decides, with no further fallback. A read with no scope fails closed.
-- **Single profile.** The environment first, then the active Hermes home's `.env`
-  (`HERMES_HOME`, else the default home, including `HERMES_DATA_DIR_SUFFIX`).
+- **Request bound to a profile.** Only Hermes's `override_home_secret` for that
+  profile is used. The launch profile's environment and other profile tokens are
+  never used. If Hermes can't provide that lookup or it errors, the send stops.
+- **Hermes secret resolver available, no bound profile.** Omnia Notes uses
+  Hermes's `get_secret`. A lookup miss returns no token; errors stop the send.
+  There is no plugin-side fallback.
+- **No Hermes secret resolver.** Standalone use only checks the process
+  environment. It does not search for or open profile files.
 
-If Hermes's profile scoping can't be established or raises an error, nothing is
-sent and Todoist is not contacted. A profile without its own token cannot use
-another profile's token; set the token in that profile's `.env` instead. The
-token is never returned to the assistant, logged, or included in error messages.
+If no token is found, Todoist is not contacted. A profile without its own token
+cannot use another profile's token; configure it through Hermes for that profile.
+The token is never returned to the assistant, logged, or included in error
+messages.
 
 ## Attachments and PDFs
 

@@ -22,7 +22,8 @@ package.
 - Typing a name for a new folder replaces "New Folder" instead of adding to it. New folders and smart folders open as soon as they are created.
 - Choosing Body, a heading, a list, a quote or a table inside a Monospaced block now leaves the block.
 - A checklist started next to a bulleted list stays separate, and so does a bulleted list started next to a checklist.
-- Todoist: the token is resolved for the active profile only. A request Hermes has bound to a profile uses only that profile's own secrets, never the environment of the process that served it. Multiplexed or secret-scoped requests use Hermes's profile-scoped resolver. If the profile can't be resolved safely, nothing is sent.
+- Todoist: the token is resolved through Hermes for the active profile. A request bound to another profile uses only that profile's `override_home_secret`; missing or failing bound-profile lookups stop the send. Multiplexed and secret-scoped requests use Hermes's `get_secret` and fail closed on errors. The token is never returned, logged or included in errors.
+- The Todoist token now comes only from Hermes's own secret lookup. Omnia Notes no longer opens .env files.
 - Needs Hermes 1.0.3 or newer. Older versions now refuse the install with a clear message.
 - Hermes's install scan no longer mistakes the editor's formatting helper for code execution, so the plugin installs from a terminal without a security override.
 

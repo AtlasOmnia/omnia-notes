@@ -294,7 +294,7 @@ Omnia Notes works without any of these.
 | Dictation | Turn speech into text in a note. | A recent Hermes Desktop that offers dictation to plugins, and a transcription provider in Hermes Voice settings. Without it, Dictate and Record + Transcribe are turned off in the menu; Record Audio still works. |
 | PDF viewer | Read PDF attachments inside the note. | Poppler on the computer running Hermes. macOS: `brew install poppler`. Windows: `winget install oschwartz10612.Poppler`. Debian or Ubuntu: `sudo apt install poppler-utils`. Without it, PDFs still attach and can be saved. |
 | Apple Reminders | Send checklist items to Reminders. | macOS host with the `remindctl` command installed. |
-| Todoist | Send checklist items to Todoist. | A Todoist API token in `TODOIST_API_KEY` or `TODOIST_API_TOKEN` for the active profile: in that profile's `.env` file (or a Hermes secret source), or in the environment of a single-profile Hermes. When Hermes serves a request for a profile other than the one it started with, only that profile's own token is used, never the starting profile's. The token is never shown or logged. |
+| Todoist | Send checklist items to Todoist. | `TODOIST_API_KEY` or `TODOIST_API_TOKEN` for the active profile, looked up through Hermes. Omnia Notes doesn't read `.env` files itself. When Hermes serves a request for another profile, only that profile's token is used, never the starting profile's. The token is never shown or logged. |
 | Omnia Inbox | Keep Inbox reports in your notebook, add your own notes to them, and ask about them. | The separate Omnia Inbox plugin, installed and enabled in the same profile. See [the Inbox contract](docs/NOTES-INBOX-CONTRACT.md). |
 
 Without Omnia Inbox, Omnia Notes is a normal notebook. Inbox is loaded only from
@@ -309,7 +309,7 @@ There is no settings page. Everything you can set:
 | Notes password | In the Notes page, when you lock your first note. |
 | Turn the plugin on or off | `hermes plugins enable hermes-notes` / `hermes plugins disable hermes-notes` |
 | Notebook folder | `HERMES_NOTES_DIR` environment variable (default `~/.hermes/hermes-notes`; on Windows that is `C:\Users\<you>\.hermes\hermes-notes`). |
-| Todoist token | `TODOIST_API_KEY` or `TODOIST_API_TOKEN` (see above). |
+| Todoist token | `TODOIST_API_KEY` or `TODOIST_API_TOKEN` for the active profile, looked up through Hermes. Omnia Notes doesn't read `.env` files itself (see above). |
 | Folder collapse, PDF viewer size | Remembered on each computer automatically. |
 
 ## Known limits
